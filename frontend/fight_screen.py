@@ -87,7 +87,8 @@ def _get_renderer3d():
     try:
         from frontend.render3d import create_renderer
         _R3D = create_renderer(SCREEN_WIDTH, SCREEN_HEIGHT)
-    except Exception:
+    except Exception as exc:
+        print(f"[Arena-AI] 3D renderer unavailable, using 2D: {type(exc).__name__}: {exc}")
         _R3D = None
     if _R3D is None:
         _R3D_FAILED = True
@@ -217,7 +218,11 @@ def _run_fight(surface, clock, agent1, agent2, human_player, speed_mult, arena_n
     speed = max(0.1, float(speed_mult or 1.0))
 
     if r3d is not None:
-        r3d.setup(char1, char2, arena_name)
+        try:
+            r3d.setup(char1, char2, arena_name)
+        except Exception as exc:  # e.g. a GPU driver quirk: play the match in 2D instead
+            _disable_3d(exc)
+            r3d = None
 
     while True:
         state = make_initial_state(
@@ -756,6 +761,8 @@ def _draw_fight_scene(surface, state, arena_bg, font_medium, font_small,
 
 def _disable_3d(exc=None):
     global _ACTIVE_R3D, _R3D, _R3D_FAILED
+    if exc is not None:
+        print(f"[Arena-AI] 3D renderer disabled, using 2D: {type(exc).__name__}: {exc}")
     _ACTIVE_R3D = None
     _R3D = None
     _R3D_FAILED = True

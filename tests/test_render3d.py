@@ -251,3 +251,27 @@ def test_local_versus_and_fixed_timestep(monkeypatch):
     result = fs.run_fight(screen, FastClock(), a1, a2, human_player="both", arena_name="arena_frozen_peak")
     assert result == "quit"
     assert steps["n"] > 50      # one fixed step per frame with a non-sleeping clock
+
+
+@pytest.mark.skipif(not _gl_ok(), reason="OpenGL 3.3 context unavailable")
+def test_vertex_array_tolerates_optimised_out_attributes():
+    """Some drivers (seen on Windows) drop shader inputs the shader never reads;
+    binding them used to raise KeyError: 'in_col' and crash the fight screen."""
+    import moderngl
+    from frontend.render3d.renderer import safe_vertex_array
+
+    ctx = moderngl.create_standalone_context(require=330)
+    prog = ctx.program(
+        vertex_shader="#version 330\nin vec3 in_pos; in vec4 in_mat;\n"
+                      "void main(){ gl_Position = vec4(in_pos + in_mat.xyz * 0.0, 1.0); }",
+        fragment_shader="#version 330\nout vec4 f; void main(){ f = vec4(1.0); }",
+    )
+    vbo = ctx.buffer(reserve=56 * 3)
+    vao = safe_vertex_array(ctx, prog, [
+        (vbo, "3f 3f 3f 4f 1f", "in_pos", "in_nrm", "in_col", "in_mat", "in_bone")])
+    vao.render(vertices=3)
+    inst = ctx.buffer(reserve=48 * 2)
+    vao2 = safe_vertex_array(ctx, prog, [
+        (vbo, "3f 52x", "in_pos"), (inst, "4f 3f 3f 2f/i", "in_mat", "in_a", "in_b", "in_c")])
+    vao2.render(vertices=3, instances=2)
+    ctx.release()

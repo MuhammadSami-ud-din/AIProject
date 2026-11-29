@@ -28,6 +28,43 @@ from frontend.render3d.camera import FightCamera
 from frontend.render3d.characters import get_model, get_vertex_data, srgb
 from frontend.render3d.mathutil import PX_TO_M, gl_bytes, look_at, normalize, ortho
 from frontend.render3d.skeleton import MAX_GPU_BONES
+
+
+_SIZES = {"f": 4, "i": 4, "u": 4}
+
+
+def safe_vertex_array(ctx, program, content):
+    """ctx.vertex_array that tolerates attributes the driver optimised away.
+
+    GLSL compilers (notably some Windows drivers) drop inputs a shader never
+    reads, and moderngl raises KeyError if you bind one. Any attribute missing
+    from ``program`` is turned into padding so the buffer layout stays valid.
+    """
+    fixed = []
+    for buf, fmt, *names in content:
+        tokens = fmt.split()
+        divisor = ""
+        if tokens and tokens[-1].endswith(("/i", "/v", "/r")):
+            divisor = tokens[-1][-2:]
+            tokens[-1] = tokens[-1][:-2]
+        out, keep, idx = [], [], 0
+        for tok in tokens:
+            if tok.endswith("x"):
+                out.append(tok)
+                continue
+            name = names[idx]
+            idx += 1
+            if name in program:
+                out.append(tok)
+                keep.append(name)
+            else:
+                count = int(tok[:-1] or 1)
+                out.append(f"{count * _SIZES.get(tok[-1], 4)}x")
+        if not keep:
+            continue
+        fmt2 = " ".join(out) + divisor
+        fixed.append((buf, fmt2, *keep))
+    return ctx.vertex_array(program, fixed)
 from frontend.render3d.vfx import Particles, Trail
 
 ASSET_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "backgrounds")
@@ -99,26 +136,26 @@ class Renderer3D:
         # --- static geometry ---
         quad = np.array((-1, -1, 1, -1, -1, 1, 1, 1), dtype="f4")
         self.vbo_quad = ctx.buffer(quad.tobytes())
-        self.vao_bright = ctx.vertex_array(self.p_bright, [(self.vbo_quad, "2f", "in_pos")])
-        self.vao_blur = ctx.vertex_array(self.p_blur, [(self.vbo_quad, "2f", "in_pos")])
-        self.vao_comp = ctx.vertex_array(self.p_comp, [(self.vbo_quad, "2f", "in_pos")])
+        self.vao_bright = safe_vertex_array(ctx, self.p_bright, [(self.vbo_quad, "2f", "in_pos")])
+        self.vao_blur = safe_vertex_array(ctx, self.p_blur, [(self.vbo_quad, "2f", "in_pos")])
+        self.vao_comp = safe_vertex_array(ctx, self.p_comp, [(self.vbo_quad, "2f", "in_pos")])
         floor = np.array((-24, 0, 6, 24, 0, 6, 24, 0, -16, -24, 0, 6, 24, 0, -16, -24, 0, -16), dtype="f4")
         self.vbo_floor = ctx.buffer(floor.tobytes())
-        self.vao_floor = ctx.vertex_array(self.p_floor, [(self.vbo_floor, "3f", "in_pos")])
+        self.vao_floor = safe_vertex_array(ctx, self.p_floor, [(self.vbo_floor, "3f", "in_pos")])
         self._build_backdrop_mesh()
         corners = np.array((-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1), dtype="f4")
         self.vbo_corner = ctx.buffer(corners.tobytes())
         self.vbo_inst = ctx.buffer(reserve=4096 * 48, dynamic=True)
-        self.vao_part = ctx.vertex_array(self.p_part, [
+        self.vao_part = safe_vertex_array(ctx, self.p_part, [
             (self.vbo_corner, "2f", "in_corner"),
             (self.vbo_inst, "3f 3f 4f 2f/i", "i_pos", "i_vel", "i_col", "i_size_kind"),
         ])
         self.vbo_ribbon = ctx.buffer(reserve=7 * 4 * 6000, dynamic=True)
-        self.vao_ribbon = ctx.vertex_array(self.p_ribbon, [(self.vbo_ribbon, "3f 4f", "in_pos", "in_col")])
+        self.vao_ribbon = safe_vertex_array(ctx, self.p_ribbon, [(self.vbo_ribbon, "3f 4f", "in_pos", "in_col")])
         self.vbo_boxes = ctx.buffer(reserve=56 * 36 * 6 * 200, dynamic=True)
-        self.vao_boxes = ctx.vertex_array(self.p_char, [
+        self.vao_boxes = safe_vertex_array(ctx, self.p_char, [
             (self.vbo_boxes, "3f 3f 3f 4f 1f", "in_pos", "in_nrm", "in_col", "in_mat", "in_bone")])
-        self.vao_boxes_depth = ctx.vertex_array(self.p_depth, [(self.vbo_boxes, "3f 40x 1f", "in_pos", "in_bone")])
+        self.vao_boxes_depth = safe_vertex_array(ctx, self.p_depth, [(self.vbo_boxes, "3f 40x 1f", "in_pos", "in_bone")])
         cube_p, cube_n = meshes.rounded_box(1.0, 1.0, 1.0, 0.06, 2)
         self._cube = (cube_p.astype("f4"), cube_n.astype("f4"))
         sp, sn = meshes.sphere(1.0, 14, 10)
@@ -168,7 +205,7 @@ class Renderer3D:
             ]
         data = np.asarray(verts, dtype="f4")
         self.vbo_back = self.ctx.buffer(data.tobytes())
-        self.vao_back = self.ctx.vertex_array(self.p_back, [(self.vbo_back, "3f 2f", "in_pos", "in_uv")])
+        self.vao_back = safe_vertex_array(self.ctx, self.p_back, [(self.vbo_back, "3f 2f", "in_pos", "in_uv")])
 
     # ------------------------------------------------------------------
     def setup(self, char1: str, char2: str, arena_name: str):
@@ -196,11 +233,11 @@ class Renderer3D:
         key = model.name
         if key not in self.char_vaos:
             vbo = self.ctx.buffer(get_vertex_data(key))
-            vao = self.ctx.vertex_array(self.p_char, [
+            vao = safe_vertex_array(self.ctx, self.p_char, [
                 (vbo, "3f 3f 3f 4f 1f", "in_pos", "in_nrm", "in_col", "in_mat", "in_bone")])
-            vao_g = self.ctx.vertex_array(self.p_ghost, [
+            vao_g = safe_vertex_array(self.ctx, self.p_ghost, [
                 (vbo, "3f 3f 3f 4f 1f", "in_pos", "in_nrm", "in_col", "in_mat", "in_bone")])
-            vao_d = self.ctx.vertex_array(self.p_depth, [(vbo, "3f 40x 1f", "in_pos", "in_bone")])
+            vao_d = safe_vertex_array(self.ctx, self.p_depth, [(vbo, "3f 40x 1f", "in_pos", "in_bone")])
             self.char_vaos[key] = (vao, vao_g, vao_d)
         return self.char_vaos[key]
 
@@ -229,9 +266,9 @@ class Renderer3D:
         props = get_prop_bytes(key)
         self.vbo_props = self.ctx.buffer(props) if props else None
         if self.vbo_props is not None:
-            self.vao_props = self.ctx.vertex_array(self.p_char, [
+            self.vao_props = safe_vertex_array(self.ctx, self.p_char, [
                 (self.vbo_props, "3f 3f 3f 4f 1f", "in_pos", "in_nrm", "in_col", "in_mat", "in_bone")])
-            self.vao_props_d = self.ctx.vertex_array(self.p_depth, [(self.vbo_props, "3f 40x 1f", "in_pos", "in_bone")])
+            self.vao_props_d = safe_vertex_array(self.ctx, self.p_depth, [(self.vbo_props, "3f 40x 1f", "in_pos", "in_bone")])
 
     # ------------------------------------------------------------------
     # Simulation-step hooks
