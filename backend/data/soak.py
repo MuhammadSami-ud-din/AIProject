@@ -372,7 +372,7 @@ def main():
     # Save results to docs/results/
     os.makedirs("docs/results", exist_ok=True)
     report_file = os.path.join("docs", "results", f"soak_{args.mode}.json")
-    with open(report_file, "w") as f:
+    with open(report_file, "w", encoding="utf-8") as f:
         json.dump(soak_report, f, indent=2)
     print(f"\n[REPORT] Saved soak report to {report_file}", flush=True)
 

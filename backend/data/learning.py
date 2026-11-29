@@ -273,7 +273,7 @@ def save_model(model, version_name=None):
         "timestamp": datetime.now().isoformat(),
         "path": path,
     })
-    with open(info_path, "w") as f:
+    with open(info_path, "w", encoding="utf-8") as f:
         json.dump(history, f, indent=2)
 
     return path
@@ -283,7 +283,7 @@ def _load_version_history():
     """Load the model version history, or create an empty one."""
     info_path = os.path.join(MODELS_DIR, "model_info.json")
     if os.path.exists(info_path):
-        with open(info_path, "r") as f:
+        with open(info_path, "r", encoding="utf-8") as f:
             data = json.load(f)
         # Make sure it has the right shape
         if "versions" not in data:
@@ -313,7 +313,7 @@ def rollback_model(version_name):
     history = _load_version_history()
     history["current"] = version_name
     info_path = os.path.join(MODELS_DIR, "model_info.json")
-    with open(info_path, "w") as f:
+    with open(info_path, "w", encoding="utf-8") as f:
         json.dump(history, f, indent=2)
 
     return True

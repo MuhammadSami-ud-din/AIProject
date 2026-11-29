@@ -326,7 +326,7 @@ def train_bc_model(
 
     if results_dir:
         os.makedirs(results_dir, exist_ok=True)
-        with open(os.path.join(results_dir, f"bc_{personality.lower()}_metrics.json"), "w") as f:
+        with open(os.path.join(results_dir, f"bc_{personality.lower()}_metrics.json"), "w", encoding="utf-8") as f:
             json.dump(metrics, f, indent=2)
 
     if save_path is None:

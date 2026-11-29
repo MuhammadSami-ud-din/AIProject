@@ -123,7 +123,7 @@ void main() {
     vec3 specular = spec_col * spec * u_key_col * 0.6 + env * albedo * metal * 0.85;
 
     // rim light (strong, coloured) - sells the 3D silhouette
-    float ndv = max(dot(N, V), 0.0);
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
     float fres = pow(1.0 - ndv, 3.0);
     float rim_mask = smoothstep(-0.25, 0.6, dot(N, u_rim_dir));
     vec3 rim = u_rim_col * fres * rim_mask * (1.3 + u_rim_boost);
@@ -152,7 +152,7 @@ out vec4 f_color;
 void main() {
     vec3 N = normalize(v_nrm);
     vec3 V = normalize(u_cam_pos - v_pos);
-    float fres = pow(1.0 - max(dot(N, V), 0.0), 1.6);
+    float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 1.6);
     f_color = vec4(u_ghost_col * (0.25 + fres * 1.6) * u_ghost_alpha, 1.0);
 }
 """
@@ -302,7 +302,7 @@ void main() {
     float fog = clamp((dist - u_fog.x) / max(u_fog.y - u_fog.x, 1e-3), 0.0, 1.0);
     col = mix(col, u_fog_col * (1.0 - u_dim * 0.6), fog);
     // reflection shows through on glossy parts (fresnel)
-    float fres = 0.25 + 0.75 * pow(1.0 - max(V.y, 0.0), 4.0);
+    float fres = 0.25 + 0.75 * pow(1.0 - clamp(V.y, 0.0, 1.0), 4.0);
     float refl = clamp(gloss * fres, 0.0, 0.85) * (1.0 - fog);
     float far_fade = 1.0 - smoothstep(u_fog.x * 0.9, u_fog.x * 1.45, dist);
     f_color = vec4(col, (1.0 - refl) * far_fade);
@@ -335,7 +335,7 @@ in vec2 v_uv;
 out vec4 f_color;
 void main() {
     vec3 c = texture(u_tex, v_uv).rgb;
-    c = pow(c, vec3(2.2)) * u_exposure;
+    c = pow(max(c, vec3(0.0)), vec3(2.2)) * u_exposure;
     // depth haze towards the bottom (where it meets the floor)
     float h = smoothstep(0.55, 0.25, v_uv.y) * u_haze;
     c = mix(c, u_fog_col, h);
@@ -402,7 +402,7 @@ void main() {
     } else if (v_kind == 1) {       // streak spark
         a = exp(-(v_uv.x * v_uv.x) * 2.5 - (v_uv.y * v_uv.y) * 7.0);
     } else if (v_kind == 2 || v_kind == 5) {  // shock ring
-        a = exp(-pow((r - 0.78) * 9.0, 2.0)) + exp(-r * r * 6.0) * 0.12;
+        a = exp(-((r - 0.78) * 9.0) * ((r - 0.78) * 9.0)) + exp(-r * r * 6.0) * 0.12;
     } else if (v_kind == 3) {       // smoke / dust (alpha blended pass)
         a = smoothstep(1.0, 0.0, r);
         a = a * a;
@@ -518,14 +518,14 @@ void main() {
     c += texture(u_bloom, uv).rgb * u_bloom_amt;
     if (u_streak > 0.0) {
         vec2 d = (uv - u_streak_center) * vec2(1.7, 1.0);
-        float ang = atan(d.y, d.x);
+        float ang = dot(d, d) > 1e-10 ? atan(d.y, d.x) : 0.0;  // atan(0,0) is undefined
         float seg = floor(ang * 40.0);
         float lines = step(0.55, hash(seg + floor(u_time * 20.0))) * smoothstep(0.15, 0.75, length(d));
         c = mix(c, vec3(1.6, 1.4, 1.0), lines * u_streak * 0.22);
     }
     c *= u_exposure;
     c = aces(c);
-    c = pow(c, vec3(1.0 / 2.2));
+    c = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
     c = mix(c, c * u_grade, u_grade_amt);
     vec2 q = v_uv - 0.5;
     c *= 1.0 - dot(q, q) * u_vignette;

@@ -236,7 +236,7 @@ def run_balance_benchmark(matches_per_pair: int = 200, workers: int | None = Non
     report_text = "\n".join(summary_lines)
     os.makedirs("docs/results", exist_ok=True)
     out_path = os.path.join("docs", "results", "shield_balance.md")
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         f.write(report_text)
 
     print("\n" + report_text, flush=True)

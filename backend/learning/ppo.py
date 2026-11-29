@@ -399,7 +399,7 @@ class PPOTrainer:
     def _save_training_summary(self) -> str:
         os.makedirs(self.results_dir, exist_ok=True)
         out_file = os.path.join(self.results_dir, f"ppo_{self.personality.lower()}_curve.json")
-        with open(out_file, "w") as f:
+        with open(out_file, "w", encoding="utf-8") as f:
             json.dump(
                 {
                     "personality": self.personality,

@@ -43,13 +43,16 @@ def create_renderer(width: int = 1024, height: int = 600, samples: int = 4):
     global _FAILED, _LAST_ERROR
     if _FAILED or os.environ.get("FIGHT_RENDERER", "").lower() == "2d":
         return None
-    try:
-        from frontend.render3d.renderer import Renderer3D
-        return Renderer3D(width, height, samples=samples)
-    except Exception as exc:
-        _FAILED = True
-        _LAST_ERROR = repr(exc)
-        return None
+    from frontend.render3d.renderer import Renderer3D
+    # Some GPUs/drivers (older Intel, VMs) reject 4x MSAA or half-float
+    # multisample buffers; try progressively simpler settings before giving up.
+    for s in dict.fromkeys((samples, 2, 0)):
+        try:
+            return Renderer3D(width, height, samples=s)
+        except Exception as exc:
+            _LAST_ERROR = repr(exc)
+    _FAILED = True
+    return None
 
 
 def last_error() -> str:

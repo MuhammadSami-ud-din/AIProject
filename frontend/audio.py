@@ -60,6 +60,7 @@ class AudioManager:
             init_res = pygame.mixer.get_init()
             if init_res:
                 self.sample_rate = init_res[0]
+                self.sample_size = init_res[1]
                 self.channels = init_res[2]
                 self.enabled = True
                 pygame.mixer.set_num_channels(24)
@@ -170,9 +171,17 @@ class AudioManager:
         if not self.enabled:
             return None
         arr = np.clip(np.asarray(samples, dtype=np.float64), -1.0, 1.0)
-        pcm = (arr * 32760).astype(np.int16)
-        if self.channels == 2:
-            pcm = np.repeat(pcm, 2)
+        size = getattr(self, "sample_size", -16)
+        if abs(size) == 32:          # float32 mixer (some Windows/WASAPI devices)
+            pcm = arr.astype(np.float32)
+        elif abs(size) == 8:
+            pcm = ((arr * 127) + (128 if size > 0 else 0)).astype(np.uint8 if size > 0 else np.int8)
+        else:
+            pcm = (arr * 32760).astype(np.int16)
+        # The mixer may open with 1, 2, 4 or 6 channels depending on the device
+        # (surround setups on Windows); interleave the mono signal into each.
+        if self.channels > 1:
+            pcm = np.repeat(pcm, self.channels)
         try:
             return pygame.mixer.Sound(buffer=pcm.tobytes())
         except Exception:

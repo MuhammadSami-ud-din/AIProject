@@ -58,7 +58,7 @@ def _write_json(directory: Optional[str], name: str, payload: Any) -> Optional[s
         return None
     os.makedirs(directory, exist_ok=True)
     path = os.path.join(directory, name)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     return path
 

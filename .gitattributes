@@ -1,0 +1,11 @@
+# Keep binary assets byte-exact on every OS (no CRLF conversion on Windows).
+*.pt   binary
+*.pkl  binary
+*.db   binary
+*.ttf  binary
+*.otf  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.wav  binary
+*.ogg  binary

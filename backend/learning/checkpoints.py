@@ -66,7 +66,7 @@ def save_checkpoint(model: torch.nn.Module, directory: str, version: Optional[in
     torch.save(payload, pt_path)
     full_meta = {"version": version, "obs_dim": OBS_DIM, "action_dim": ACTION_DIM,
                  "timestamp": time.time(), **(meta or {})}
-    with open(pt_path[:-3] + ".json", "w") as f:
+    with open(pt_path[:-3] + ".json", "w", encoding="utf-8") as f:
         json.dump(full_meta, f, indent=2)
     return pt_path
 
@@ -77,7 +77,7 @@ def save_named(model: torch.nn.Module, path: str, meta: Optional[Dict[str, Any]]
     torch.save({"format": CHECKPOINT_FORMAT, "obs_dim": OBS_DIM, "action_dim": ACTION_DIM,
                 "state_dict": model.state_dict()}, path)
     if meta is not None:
-        with open(os.path.splitext(path)[0] + ".json", "w") as f:
+        with open(os.path.splitext(path)[0] + ".json", "w", encoding="utf-8") as f:
             json.dump({"obs_dim": OBS_DIM, "action_dim": ACTION_DIM, **meta}, f, indent=2)
     return path
 

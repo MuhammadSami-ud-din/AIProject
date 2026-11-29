@@ -12,6 +12,17 @@ MatchSetup         everything needed to (re)start a match
 
 from __future__ import annotations
 
+import os as _os
+import sys as _sys
+
+# Allow "python frontend/main.py" / IDE "Run file" as well as "python -m frontend.main":
+# put the project root on sys.path and make it the working directory.
+_PROJECT_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if __name__ == "__main__":
+    if _PROJECT_ROOT not in _sys.path:
+        _sys.path.insert(0, _PROJECT_ROOT)
+    _os.chdir(_PROJECT_ROOT)
+
 import inspect
 import json
 import os

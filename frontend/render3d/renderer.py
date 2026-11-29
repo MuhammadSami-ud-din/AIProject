@@ -95,6 +95,7 @@ class Renderer3D:
         self.width, self.height = int(width), int(height)
         self.ctx = ctx or moderngl.create_standalone_context(require=330)
         ctx = self.ctx
+        samples = max(0, min(int(samples), int(getattr(ctx, "max_samples", samples) or 0)))
         self.samples = samples
         # --- programs ---
         self.p_char = ctx.program(vertex_shader=shaders.CHAR_VS, fragment_shader=shaders.CHAR_FS)
