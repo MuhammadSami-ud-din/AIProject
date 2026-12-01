@@ -684,8 +684,9 @@ def pause_screen(surface, clock):
 
 MOVE_INPUTS = {
     "Jab": "J", "Heavy Punch": "K", "Light Kick": "U", "Heavy Kick": "I",
-    "Low Sweep": "S + I", "Overhead Strike": "Fwd + K", "Crouching Jab": "S + J",
-    "Crouching Kick": "S + U", "Anti-Air Uppercut": "S + K", "Normal Throw": "J + U",
+    "Low Sweep": "C + I", "Overhead Strike": "Fwd + K", "Crouching Jab": "C + J",
+    "Crouching Kick": "C + U", "Anti-Air Uppercut": "C + K", "Normal Throw": "J + U",
+    "Inferno Dragon Rush": "H", "Titan Quake": "H", "Phantom Cyclone": "H", "Sunburst Palm": "H",
     "Crimson Rush": "Fwd + O", "Rising Uppercut": "O", "Berserker Charge": "Back + O",
     "Clinch Slam": "Down + O", "Blood Fury": "P",
     "Iron Wall": "Down + O", "Shield Bash": "Fwd + O", "Punisher Grip": "O",
@@ -1416,8 +1417,8 @@ def settings_screen(surface, clock, settings):
 # ----------------------------------------------------------------------
 # Controls / key rebinding
 # ----------------------------------------------------------------------
-GAMEPAD_HELP = ("Gamepad:  D-pad/stick move  ·  X light punch  ·  Y heavy punch  ·  A light kick  ·  "
-                "B heavy kick  ·  RB block  ·  LB special  ·  RT super  ·  LT throw  ·  Start pause")
+GAMEPAD_HELP = ("Gamepad:  stick = 3D move  ·  D-pad up/down jump/crouch  ·  X/Y punch  ·  A/B kick  ·  "
+                "RB block  ·  LB special  ·  RT super  ·  LT signature  ·  X+A throw")
 
 
 def _binding_label(binding) -> str:
@@ -1924,13 +1925,14 @@ def _draw_controls_page(surface, font_medium, font_small):
     surface.blit(font_medium.render("Movement & Agility", True, (240, 215, 90)), (c1_x + 14, 118))
     moves = [
         ("A / D", "Walk Backward / Forward"),
+        ("W / S", "Step into / out of the screen (3D floor: sidestep attacks)"),
+        ("Space / C", "Jump / Crouch (Shadow: Double Jump & Air Dash)"),
         ("Double-tap A / D", "Dash / Backdash (4f invulnerability window)"),
-        ("W", "Jump (Shadow has Double Jump & Air Dash)"),
-        ("S", "Crouch (reduces hurtbox, enables low attacks & low block)"),
+        ("H", "Signature Move (one per fighter, 7 s cooldown)"),
     ]
     for idx, (k, desc) in enumerate(moves):
-        surface.blit(font_small.render(k, True, WHITE), (c1_x + 14, 146 + idx * 21))
-        surface.blit(font_small.render(desc, True, LIGHT_GREY), (c1_x + 140, 146 + idx * 21))
+        surface.blit(font_small.render(k, True, WHITE), (c1_x + 14, 144 + idx * 19))
+        surface.blit(font_small.render(desc, True, LIGHT_GREY), (c1_x + 140, 144 + idx * 19))
 
     # 2. Universal Normals Card
     r2 = pygame.Rect(c1_x, 256, col_w, 272)
@@ -1941,9 +1943,9 @@ def _draw_controls_page(surface, font_medium, font_small):
         ("K", "Heavy Punch (10f startup, 8 HP damage, staggers)"),
         ("U", "Light Kick (5f startup, 4 HP damage, mid-range poke)"),
         ("I", "Heavy Kick (12f startup, 10 HP damage, longest reach)"),
-        ("S + U / S + I", "Low Sweep (hits LOW, knocks down opponent)"),
-        ("S + K", "Anti-Air Uppercut (6f startup, launches jumpers)"),
-        ("W + J / W + U", "Jump Punch / Jump Kick (airborne priority)"),
+        ("C + U / C + I", "Low Sweep (hits LOW, knocks down opponent)"),
+        ("C + K", "Anti-Air Uppercut (6f startup, launches jumpers)"),
+        ("Space, J / U", "Jump Punch / Jump Kick (airborne priority)"),
         ("J + U", "Throw (unblockable close grip; tech with J+U in 7f)"),
     ]
     for idx, (k, desc) in enumerate(attacks):
@@ -1959,12 +1961,12 @@ def _draw_controls_page(surface, font_medium, font_small):
     surface.blit(font_medium.render("Defense, Specials & Super", True, (110, 245, 160)), (c2_x + 14, 118))
     specials = [
         ("L (hold)", "Standing High Block (blocks High & Mid attacks)"),
-        ("S + L (hold)", "Crouching Low Block (blocks Low & Mid attacks)"),
+        ("C + L (hold)", "Crouching Low Block (blocks Low & Mid attacks)"),
         ("L (tap)", "Perfect Parry (within 4f of hit: 0 dmg, staggers foe)"),
         ("L + O", "Burst (costs 50 meter in hitstun: ends enemy combo)"),
         ("O", "Special Neutral (character signature move 1)"),
         ("D + O / A + O", "Special Forward / Special Back"),
-        ("S + O", "Special Down (command grab / ground slam)"),
+        ("C + O", "Special Down (command grab / ground slam)"),
         ("P", "Super Move (costs 100 meter, or 60 in Fury)"),
     ]
     for idx, (k, desc) in enumerate(specials):
@@ -2031,7 +2033,7 @@ def _draw_specials_page(surface, font_medium, font_small):
                 ("S+O", "Energy Dart", "Fast horizontal projectile"),
                 ("P", "Vanishing Arts (Super)", "Multi-angle teleport super"),
             ],
-            "trait_lines": ["Double Jump (W in air) and", "Air Dash (double-tap A/D in air)."],
+            "trait_lines": ["Double Jump (Space in air) and", "Air Dash (double-tap A/D in air)."],
         },
         {
             "name": "Golden Tactician",

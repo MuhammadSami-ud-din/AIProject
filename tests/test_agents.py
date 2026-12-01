@@ -19,7 +19,7 @@ def test_same_seed_gives_same_moves():
 
 def test_uses_every_move_eventually():
     agent = RandomAgent(seed=0)
-    assert {agent.choose_action(None)[0] for _ in range(1000)} == set(ALL_ACTIONS)
+    assert {agent.choose_action(None)[0] for _ in range(4000)} == set(ALL_ACTIONS)
 
 
 def test_holds_each_move_for_a_few_frames():

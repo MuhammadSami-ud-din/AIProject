@@ -136,6 +136,7 @@ def _measure_on_block(char, action):
     block = Action.BLOCK_LOW if move.hit_level == HitLevel.LOW else Action.BLOCK
     s = _close(char, "Golden")
     s.fighter1.meter = 100.0  # for metered specials / supers
+    s.fighter1.signature_cooldown = 0  # Signature moves are cooldown based
     s, _ = _run(s, Action.IDLE, block, 8)   # holding block well past the parry window
     s = step(s, action, block)
     for _ in range(60):

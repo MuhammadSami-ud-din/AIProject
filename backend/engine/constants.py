@@ -22,6 +22,29 @@ MAX_ROUNDS = 3             # play at most this many rounds
 WALK_SPEED = 4             # pixels per frame when walking
 
 # ---------------------------------------------------------------
+# 3D arena floor (depth axis z). Gameplay keeps the classic left/right
+# fight line on x; z is how far a fighter has stepped into (+) or out of
+# (-) the screen. Hits only land when both fighters are roughly on the
+# same line, so stepping sideways dodges linear attacks.
+# ---------------------------------------------------------------
+ARENA_DEPTH = 300.0            # total depth in pixels (z in [-150, +150])
+ARENA_HALF_DEPTH = ARENA_DEPTH / 2.0
+DEPTH_WALK_SPEED_MULT = 0.85   # depth walking speed (x walk speed)
+DIAGONAL_SPEED_MULT = 0.75     # each component of a diagonal walk
+DEPTH_HIT_TOLERANCE = 34.0     # max |dz| for a melee hit to connect (+ move.depth_reach)
+PROJECTILE_DEPTH_HALF = 26.0   # projectiles are thin: step out of their lane
+DEPTH_TRACK_SPEED = 1.6        # px/frame a fighter drifts back onto the fight line
+ATTACK_HOMING = 12.0           # attacks lean up to this far in depth at startup
+SIDESTEP_BURST_FRAMES = 8      # the first frames of a depth step are a quick sidestep
+SIDESTEP_BURST_MULT = 2.2      # speed multiplier during that burst
+
+# ---------------------------------------------------------------
+# Signature moves (one per character, cooldown based)
+# ---------------------------------------------------------------
+SIGNATURE_COOLDOWN_FRAMES = 420  # 7 s between signature moves
+SIGNATURE_START_COOLDOWN = 180   # ready 3 s into each round
+
+# ---------------------------------------------------------------
 # Pushboxes (body collision): two grounded fighters can never overlap.
 # Half-width in pixels per character; min separation = sum of both.
 # ---------------------------------------------------------------

@@ -48,6 +48,17 @@ class Action(Enum):
     SHIELD_FRONT = 29
     SHIELD_BACK = 30
 
+    # 3D plane movement (full arena floor) and per-character Signature move.
+    # Appended after the learned-policy action range (ACTION_DIM = 27), so
+    # trained models keep their action space unchanged.
+    STEP_IN = 31       # walk into the screen (away from the camera)
+    STEP_OUT = 32      # walk out of the screen (towards the camera)
+    SIGNATURE = 33     # character signature move (cooldown based)
+    FORWARD_IN = 34    # diagonal walks: forward/back + depth
+    FORWARD_OUT = 35
+    BACK_IN = 36
+    BACK_OUT = 37
+
     # Aliases
     JAB = 4
     HEAVY_PUNCH = 5
@@ -76,6 +87,7 @@ ATTACKS = (
     Action.SPECIAL_BACK,
     Action.SPECIAL_DOWN,
     Action.SUPER,
+    Action.SIGNATURE,
 )
 
 MOVEMENT = (
@@ -85,7 +97,24 @@ MOVEMENT = (
     Action.CROUCH,
     Action.DASH,
     Action.BACKDASH,
+    Action.STEP_IN,
+    Action.STEP_OUT,
+    Action.FORWARD_IN,
+    Action.FORWARD_OUT,
+    Action.BACK_IN,
+    Action.BACK_OUT,
 )
+
+# Depth (z) direction of each 3D movement action: +1 into the screen, -1 out.
+DEPTH_DIR = {
+    Action.STEP_IN: 1, Action.FORWARD_IN: 1, Action.BACK_IN: 1,
+    Action.STEP_OUT: -1, Action.FORWARD_OUT: -1, Action.BACK_OUT: -1,
+}
+# Horizontal part of the diagonal walks (+1 forward, -1 back).
+DIAGONAL_HORIZONTAL = {
+    Action.FORWARD_IN: 1, Action.FORWARD_OUT: 1,
+    Action.BACK_IN: -1, Action.BACK_OUT: -1,
+}
 
 DEFENCE = (
     Action.BLOCK,

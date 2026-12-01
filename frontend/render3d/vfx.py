@@ -212,6 +212,120 @@ class Particles:
         self.emit(p, v, (colour[0] * 3, colour[1] * 3, colour[2] * 3, 0.9), rng.uniform(0.03, 0.07, rate),
                   rng.uniform(0.3, 0.6, rate), kind=0, drag=1.0, fade_in=0.3)
 
+    # ------------------------------------------------------------------
+    # Signature move effects
+    # ------------------------------------------------------------------
+    def flames(self, pos, rate=6, colour=(1.0, 0.42, 0.08), spread=0.22, rise=2.6):
+        """Licking flames around a point (Crimson's Inferno Dragon Rush)."""
+        rng = self.rng
+        p = np.repeat(np.asarray(pos, "f4")[None], rate, 0)
+        p += rng.normal(0, spread, (rate, 3)).astype("f4") * np.array((1.0, 1.4, 0.8), "f4")
+        v = np.zeros((rate, 3), "f4")
+        v[:, 1] = rng.uniform(rise * 0.5, rise, rate)
+        v[:, 0] = rng.normal(0, 0.4, rate)
+        hot = rng.uniform(0, 1, (rate, 1)).astype("f4")
+        cols = np.empty((rate, 4), "f4")
+        cols[:, 0] = 5.0
+        cols[:, 1] = 1.2 + 2.6 * hot[:, 0]
+        cols[:, 2] = 0.2 + 0.6 * hot[:, 0] ** 2
+        cols[:, 3] = 0.9
+        cols[:, :3] *= np.asarray(colour, "f4") / max(colour)
+        self.emit(p, v, cols, rng.uniform(0.05, 0.11, rate), rng.uniform(0.18, 0.4, rate), kind=0,
+                  drag=1.2, grow=-0.25)
+
+    def fire_column(self, pos, colour=(1.0, 0.42, 0.08)):
+        """Pillar of fire on the uppercut."""
+        rng = self.rng
+        k = 70
+        p = np.repeat(np.asarray(pos, "f4")[None], k, 0)
+        p[:, 0] += rng.normal(0, 0.12, k)
+        p[:, 2] += rng.normal(0, 0.12, k)
+        p[:, 1] = rng.uniform(0.0, 0.6, k)
+        v = np.zeros((k, 3), "f4")
+        v[:, 1] = rng.uniform(3.0, 8.0, k)
+        v[:, 0] = rng.normal(0, 0.6, k)
+        v[:, 2] = rng.normal(0, 0.6, k)
+        self.emit(p, v, (5.0, 1.8, 0.35, 1.0), rng.uniform(0.06, 0.13, k), rng.uniform(0.25, 0.55, k),
+                  kind=0, drag=1.5, grow=-0.3)
+        self.emit([(pos[0], pos[1] + 0.9, pos[2])], (0, 0, 0), (6.0, 2.4, 0.6, 1.0), 0.6, 0.22, kind=4, grow=2.0)
+        self.ground_ring(pos, colour, 0.3, 7.0, 0.35)
+
+    def quake(self, pos, colour=(0.55, 0.8, 1.0)):
+        """Steel's Titan Quake: shockwave rings rolling across the floor, debris, dust."""
+        rng = self.rng
+        for i, (size, grow, life) in enumerate(((0.3, 9.0, 0.55), (0.2, 6.0, 0.45), (0.5, 13.0, 0.7))):
+            g = 1.6 - 0.3 * i
+            self.emit([(pos[0], 0.03, pos[2])], (0, 0, 0), (colour[0] * g * 2, colour[1] * g * 2, colour[2] * g * 2, 0.9),
+                      size, life, kind=5, grow=grow)
+        self.emit([(pos[0], 0.4, pos[2])], (0, 0, 0), (4.0, 4.5, 5.0, 1.0), 0.9, 0.18, kind=4, grow=2.5)
+        # flying rock debris
+        k = 40
+        ang = rng.uniform(0, 2 * math.pi, k)
+        p = np.zeros((k, 3), "f4")
+        p[:, 0] = pos[0] + np.cos(ang) * rng.uniform(0.1, 0.6, k)
+        p[:, 2] = pos[2] + np.sin(ang) * rng.uniform(0.1, 0.6, k)
+        p[:, 1] = 0.05
+        v = np.zeros((k, 3), "f4")
+        sp = rng.uniform(2.0, 6.0, k)
+        v[:, 0] = np.cos(ang) * sp
+        v[:, 2] = np.sin(ang) * sp
+        v[:, 1] = rng.uniform(2.5, 6.0, k)
+        self.emit(p, v, (0.5, 0.45, 0.4, 1.0), rng.uniform(0.03, 0.07, k), rng.uniform(0.5, 0.9, k),
+                  kind=3, grav=14.0, drag=0.5)
+        # ring of dust rolling outwards
+        k = 36
+        ang = np.linspace(0, 2 * math.pi, k, endpoint=False).astype("f4")
+        p = np.zeros((k, 3), "f4")
+        p[:, 0] = pos[0] + np.cos(ang) * 0.3
+        p[:, 2] = pos[2] + np.sin(ang) * 0.3
+        p[:, 1] = 0.08
+        v = np.zeros((k, 3), "f4")
+        v[:, 0] = np.cos(ang) * 4.5
+        v[:, 2] = np.sin(ang) * 4.5
+        v[:, 1] = 0.4
+        self.emit(p, v, (0.78, 0.72, 0.64, 0.6), rng.uniform(0.2, 0.35, k), rng.uniform(0.6, 0.9, k),
+                  kind=3, drag=2.2, grow=0.9)
+
+    def cyclone(self, pos, t, colour=(0.75, 0.35, 1.0), rate=10):
+        """Shadow's Phantom Cyclone: blades of light spiralling round the body."""
+        rng = self.rng
+        ang = t * 22.0 + np.linspace(0, 2 * math.pi, rate, endpoint=False) + rng.uniform(0, 0.3, rate)
+        r = rng.uniform(0.45, 0.85, rate)
+        p = np.zeros((rate, 3), "f4")
+        p[:, 0] = pos[0] + np.cos(ang) * r
+        p[:, 2] = pos[2] + np.sin(ang) * r
+        p[:, 1] = pos[1] + rng.uniform(-0.6, 0.7, rate)
+        v = np.zeros((rate, 3), "f4")
+        v[:, 0] = -np.sin(ang) * 7.0
+        v[:, 2] = np.cos(ang) * 7.0
+        v[:, 1] = rng.uniform(0.5, 1.5, rate)
+        c = colour
+        self.emit(p, v, (c[0] * 4, c[1] * 4, c[2] * 4, 1.0), rng.uniform(0.03, 0.05, rate),
+                  rng.uniform(0.12, 0.22, rate), kind=1, drag=4.0)
+
+    def sun_gather(self, pos, colour=(1.0, 0.82, 0.3), rate=6):
+        """Golden's Sunburst Palm wind-up: light motes rushing into the palms."""
+        rng = self.rng
+        d = self._dirs(rate)
+        r = rng.uniform(0.8, 1.4, (rate, 1)).astype("f4")
+        p = np.asarray(pos, "f4")[None] + d * r
+        v = -d * r / 0.25
+        c = colour
+        self.emit(p, v, (c[0] * 4, c[1] * 4, c[2] * 4, 0.9), rng.uniform(0.03, 0.06, rate), 0.25, kind=0,
+                  fade_in=0.4)
+
+    def sun_burst(self, pos, direction=1.0, colour=(1.0, 0.82, 0.3)):
+        """The palm releases: blinding flash, ring and a cone of golden rays."""
+        rng = self.rng
+        c = colour
+        self.emit([pos], (0, 0, 0), (3.5, 3.0, 1.4, 1.0), 0.5, 0.18, kind=4, grow=1.6)
+        self.emit([pos], (0, 0, 0), (c[0] * 3, c[1] * 3, c[2] * 2.5, 0.8), 0.15, 0.3, kind=2, grow=4.5)
+        k = 60
+        d = self._dirs(k, main=(direction, 0.0, 0.0), spread=0.55)
+        self.emit(np.repeat(np.asarray(pos, "f4")[None], k, 0), d * rng.uniform(6, 14, (k, 1)),
+                  (c[0] * 5, c[1] * 5, c[2] * 4, 1.0), rng.uniform(0.03, 0.06, k), rng.uniform(0.25, 0.5, k),
+                  kind=1, drag=2.0)
+
     def speed_lines(self, center, colour=(1.0, 0.9, 0.6), count=10):
         rng = self.rng
         ang = rng.uniform(0, 2 * math.pi, count)

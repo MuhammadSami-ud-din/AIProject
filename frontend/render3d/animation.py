@@ -332,6 +332,11 @@ class FighterAnimator:
         self.f = None
         self.opp = None
         self.prev_x = None
+        self.prev_z = None
+        self.side_phase = 0.0
+        self.side_w = 0.0
+        self.side_dir = 0.0
+        self.yaw = 0.0
         self.x_render = 0.0
         self.facing = 1.0
         self.face_vis = 1.0
@@ -405,6 +410,11 @@ class FighterAnimator:
             self.prev_x = x
         dx = x - self.prev_x
         self.prev_x = x
+        z = float(getattr(f, "z", 0.0) or 0.0)
+        if self.prev_z is None:
+            self.prev_z = z
+        dz = z - self.prev_z
+        self.prev_z = z
 
         # facing (with hysteresis while overlapping)
         if opp is not None and abs(opp.x - x) > 1.0:
@@ -426,6 +436,13 @@ class FighterAnimator:
         fwd = dx * self.facing
         walking = (not f.in_air and not busy_attack and not stunned and abs(dx) > 0.3 and not dashing)
         self.walk_w += ((1.0 if walking else 0.0) - self.walk_w) * 0.3
+        # sidestep (depth) walking: feet cross-step sideways
+        siding = (not f.in_air and not busy_attack and not stunned and abs(dz) > 0.6 and not dashing)
+        self.side_w += ((1.0 if siding else 0.0) - self.side_w) * 0.3
+        if siding:
+            # world z = -engine z; model +Z is the fighter's camera side
+            self.side_dir = -1.0 if dz > 0 else 1.0
+            self.side_phase += abs(dz) * PX_TO_M / (C.WALK_STRIDE * 0.75)
         if not f.in_air:
             stride = C.WALK_STRIDE * (1.25 if self.character == "Shadow" else 1.0)
             if dashing:
@@ -480,6 +497,9 @@ class FighterAnimator:
     def _fade_to(self, key, length, t):
         if key != self.layer:
             self.fade_from = self.last_pose.copy()
+            # spins (e.g. 720-degree cyclone) end where they started: wrap the
+            # root rotation so the crossfade does not unwind the spin
+            self.fade_from[0:3] = (self.fade_from[0:3] + 180.0) % 360.0 - 180.0
             self.fade_start = t
             self.fade_len = max(0.5, float(length))
             self.layer = key
@@ -519,6 +539,26 @@ class FighterAnimator:
             for side, sgn in (("l", 1.0), ("r", -1.0)):
                 ui = BONE_INDEX["upperarm_" + side] * 3
                 v[ui + 2] += math.sin(ph * 2.0 * math.pi) * 6.0 * sgn * w
+        # sidestep cycle: feet step sideways (model z) while facing the opponent
+        sw = self.side_w
+        if sw > 0.01 and w < 0.5:
+            ph = self.side_phase
+            s = 0.11
+            lift = 0.07
+            for slot, off in ((FOOT_L, 0.0), (FOOT_R, 0.5)):
+                p = (ph + off) % 1.0
+                if p < 0.5:
+                    u = p / 0.5
+                    fz, fy = s * (1.0 - 2.0 * u), 0.0
+                else:
+                    u = (p - 0.5) / 0.5
+                    fz = -s + 2.0 * s * (u * u * (3 - 2 * u))
+                    fy = math.sin(math.pi * u) * lift
+                v[slot + 2] += fz * sw * self.side_dir
+                v[slot + 1] += fy * sw
+            v[PELVIS_POS + 1] += (math.cos(ph * 4.0 * math.pi) * 0.5 - 0.5) * 0.02 * sw
+            v[PELVIS_POS + 2] += math.sin(ph * 2.0 * math.pi) * 0.02 * sw * self.side_dir
+            w = max(w, sw * 0.8)
         # idle breathing / bounce
         idle = max(0.0, 1.0 - w - self.block_w - self.block_low_w)
         if idle > 0.01:
@@ -699,8 +739,12 @@ class FighterAnimator:
     _serial = 0
 
     # ------------------------------------------------------------------
-    def compute(self, frac: float, x_px: float, dt: float, z: float = 0.0):
-        """Pose -> world matrices (fills self.world / self.gpu)."""
+    def compute(self, frac: float, x_px: float, dt: float, z: float = 0.0, opp_pos=None):
+        """Pose -> world matrices (fills self.world / self.gpu).
+
+        z is the world depth in metres; opp_pos (world x, z) turns the fighter
+        to face the opponent across the 3D floor.
+        """
         f = self.f
         v = self.pose(frac)
         # turning around: squash through zero over a few frames
@@ -712,7 +756,20 @@ class FighterAnimator:
         if self.shake > 0:
             shake = (random.random() - 0.5) * 0.04 * self.shake
         root = translate(xw + shake, y_m, z)
-        root[0, :3] *= 1.0
+        # face the opponent on the 3D floor (the mirror handles left/right)
+        want_yaw = 0.0
+        if opp_pos is not None:
+            ddx = float(opp_pos[0]) - xw
+            ddz = float(opp_pos[1]) - z
+            if abs(ddx) + abs(ddz) > 1e-3:
+                if self.facing >= 0:
+                    want_yaw = math.degrees(math.atan2(-ddz, max(abs(ddx), 1e-3)))
+                else:
+                    want_yaw = math.degrees(math.atan2(ddz, max(abs(ddx), 1e-3)))
+                want_yaw = max(-80.0, min(80.0, want_yaw))
+        self.yaw += (want_yaw - self.yaw) * min(1.0, dt * 12.0)
+        if abs(self.yaw) > 1e-3:
+            root = root @ rot_y(self.yaw)
         root = root @ np.diag((sx, 1.0, 1.0, 1.0))
         rp = v[ROOT_POS:ROOT_POS + 3]
         root = root @ translate(rp[0], rp[1], rp[2])

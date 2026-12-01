@@ -1,7 +1,13 @@
 """Movement and jumping: how fighters walk, jump, crouch, dash, and stay inside the arena."""
 
-from backend.ai.actions import Action
+from backend.ai.actions import DEPTH_DIR, DIAGONAL_HORIZONTAL, Action
 from backend.engine.constants import (
+    ARENA_HALF_DEPTH,
+    DEPTH_TRACK_SPEED,
+    SIDESTEP_BURST_FRAMES,
+    SIDESTEP_BURST_MULT,
+    DEPTH_WALK_SPEED_MULT,
+    DIAGONAL_SPEED_MULT,
     AIR_DASH_FRAMES,
     AIR_DASH_SPEED,
     ARENA_WIDTH,
@@ -24,6 +30,10 @@ def _facing_dir(fighter: FighterState, enemy_x: float) -> int:
 
 def _clamp_x(x: float, arena_width: float) -> float:
     return max(0.0, min(float(arena_width), x))
+
+
+def clamp_z(z: float) -> float:
+    return max(-ARENA_HALF_DEPTH, min(ARENA_HALF_DEPTH, z))
 
 
 def _is_stuck(fighter: FighterState) -> bool:
@@ -230,3 +240,48 @@ def apply_pushback(attacker: FighterState, defender: FighterState,
 
     if wall_overflow > 0:
         attacker.x = _clamp_x(attacker.x - away_dir * wall_overflow, arena_width)
+
+
+# ---------------------------------------------------------------
+# 3D floor: depth walking and fight-line tracking
+# ---------------------------------------------------------------
+
+def apply_depth_movement(fighter: FighterState, action: Action, speed: float,
+                         arena_width: float, enemy_x: float, enemy_z: float) -> None:
+    """Walk into / out of the screen (and diagonally), or drift back onto the fight line.
+
+    STEP_IN / STEP_OUT walk along the depth axis; FORWARD_IN etc. walk
+    diagonally. A fighter who is not stepping drifts towards the opponent's
+    depth (the fight line re-aligns, like a 3D fighter's camera axis), except
+    while committed to an attack's startup/active frames, so a well-timed
+    sidestep makes a linear attack whiff.
+    """
+    depth = DEPTH_DIR.get(action, 0)
+    free = (not _is_stuck(fighter) and not fighter.in_air
+            and fighter.attack_phase == "none" and fighter.dash_frames_left <= 0)
+    if depth and free:
+        fighter.depth_step_frames += 1
+        horizontal = DIAGONAL_HORIZONTAL.get(action, 0)
+        z_speed = speed * (DIAGONAL_SPEED_MULT if horizontal else DEPTH_WALK_SPEED_MULT)
+        if fighter.depth_step_frames <= SIDESTEP_BURST_FRAMES:
+            z_speed *= SIDESTEP_BURST_MULT  # quick sidestep, then a steady walk
+        fighter.z = clamp_z(fighter.z + depth * z_speed)
+        fighter.is_crouching = False
+        if horizontal:
+            direction = horizontal * _facing_dir(fighter, enemy_x)
+            fighter.x = _clamp_x(fighter.x + direction * speed * DIAGONAL_SPEED_MULT, arena_width)
+        return
+    if not depth:
+        fighter.depth_step_frames = 0
+    if fighter.attack_phase in ("startup", "active"):
+        return
+    track_toward(fighter, enemy_z, DEPTH_TRACK_SPEED)
+
+
+def track_toward(fighter: FighterState, target_z: float, amount: float) -> None:
+    """Move the fighter's depth up to `amount` px towards target_z."""
+    dz = target_z - fighter.z
+    if abs(dz) <= amount:
+        fighter.z = clamp_z(target_z)
+    else:
+        fighter.z = clamp_z(fighter.z + (amount if dz > 0 else -amount))

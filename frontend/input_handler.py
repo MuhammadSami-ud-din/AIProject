@@ -1,10 +1,12 @@
 """Reads keyboard / gamepad input and converts it to an Action for a human player.
 
-Player 1 keyboard (default):
+Player 1 keyboard (default) -- the fight is on a full 3D floor:
   A / D  = Walk left / right (mapped to FORWARD / BACK based on facing)
+  W / S  = Walk into / out of the screen (sidestep; combine with A / D for diagonals)
   Double-tap A / D = Dash / Backdash
-  W      = Jump (Jump Punch / Jump Kick in air)
-  S      = Crouch (S + L = Low Block, S + J = Crouch Jab, S + U = Crouch Kick, S + I = Low Sweep)
+  Space  = Jump (Jump Punch / Jump Kick in air)
+  C      = Crouch (C + L = Low Block, C + J = Crouch Jab, C + U = Crouch Kick, C + I = Low Sweep)
+  H      = Signature move (one per character, 7 s cooldown)
   J      = Light Punch (Jab)
   K      = Heavy Punch (Forward + K = Overhead Strike, Down + K = Anti-Air)
   U      = Light Kick
@@ -19,16 +21,19 @@ Player 1 keyboard (default):
   Q / E  = Shield Wall front / back
 
 Player 2 keyboard (default, for local versus):
-  Arrow keys = move / jump / crouch
+  Arrow keys = move on the 3D floor (up / down = into / out of the screen)
+  Right Shift / Numpad Enter = jump, Numpad + / Right Ctrl / \\ = crouch
+  Numpad * / = = signature
   Numpad 4 5 1 2 = light punch, heavy punch, light kick, heavy kick
   Numpad 6 = block, 8 = special, 9 = super, 7 = build, 3 = pickup,
   Numpad 0 / . = shield front / back
   Laptop alternates (no numpad): , . / ; ' [ ] keys (see P2_KEY_BINDINGS).
 
 Gamepad (SDL game-controller layout, Xbox names; hot-plug supported):
-  D-pad / left stick = move, up = jump, down = crouch
+  Left stick = move on the 3D floor; D-pad left/right = walk, up = jump, down = crouch
   X = light punch, Y = heavy punch, A = light kick, B = heavy kick
-  RB = block, LB = special, RT = super, LT = throw, R3 = build, L3 = pickup
+  RB = block, LB = special, RT = super, LT = signature, X + A = throw,
+  R3 = build, L3 = pickup
   Back/View = burst, Start/Menu = pause (posts an Esc key event)
 
 A 10-frame input buffer (BUFFER_WINDOW) remembers presses made slightly
@@ -58,11 +63,18 @@ PAD_SCAN_INTERVAL = 45   # Frames between gamepad hot-plug scans
 STICK_DEADZONE = 0.45
 
 CONTROLS_PATH = os.path.join("data", "controls.json")
+# v2: 3D floor layout (W/S step in depth, Space jumps, C crouches). Older saves
+# bound jump/crouch to the keys that now step in depth, so those two entries
+# are ignored when reading a v1 file.
+CONTROLS_VERSION = 2
+_V1_DROPPED = ("jump", "crouch")
 
 # Order + labels used by the rebinding UI.
 ACTION_LABELS = {
     "left": "Move Left",
     "right": "Move Right",
+    "step_in": "Step Into Screen",
+    "step_out": "Step Out of Screen",
     "jump": "Jump",
     "crouch": "Crouch",
     "light_punch": "Light Punch",
@@ -72,6 +84,7 @@ ACTION_LABELS = {
     "block": "Block",
     "special": "Special",
     "super": "Super",
+    "signature": "Signature Move",
     "build": "Build Cover",
     "pickup": "Pick Up Item",
     "shield_front": "Shield Front",
@@ -83,8 +96,10 @@ BINDABLE_ACTIONS = list(ACTION_LABELS)
 DEFAULT_KEY_BINDINGS: Dict[str, int] = {
     "left": pygame.K_a,
     "right": pygame.K_d,
-    "jump": pygame.K_w,
-    "crouch": pygame.K_s,
+    "step_in": pygame.K_w,
+    "step_out": pygame.K_s,
+    "jump": pygame.K_SPACE,
+    "crouch": pygame.K_c,
     "light_punch": pygame.K_j,
     "heavy_punch": pygame.K_k,
     "light_kick": pygame.K_u,
@@ -92,6 +107,7 @@ DEFAULT_KEY_BINDINGS: Dict[str, int] = {
     "block": pygame.K_l,
     "special": pygame.K_o,
     "super": pygame.K_p,
+    "signature": pygame.K_h,
     "build": pygame.K_b,
     "pickup": pygame.K_f,
     "shield_front": pygame.K_q,
@@ -102,8 +118,10 @@ DEFAULT_KEY_BINDINGS: Dict[str, int] = {
 P2_KEY_BINDINGS: Dict[str, List[int]] = {
     "left": [pygame.K_LEFT],
     "right": [pygame.K_RIGHT],
-    "jump": [pygame.K_UP],
-    "crouch": [pygame.K_DOWN],
+    "step_in": [pygame.K_UP],
+    "step_out": [pygame.K_DOWN],
+    "jump": [pygame.K_RSHIFT, pygame.K_KP_ENTER],
+    "crouch": [pygame.K_KP_PLUS, pygame.K_RCTRL, pygame.K_BACKSLASH],
     "light_punch": [pygame.K_KP4, pygame.K_COMMA],
     "heavy_punch": [pygame.K_KP5, pygame.K_PERIOD],
     "light_kick": [pygame.K_KP1, pygame.K_SEMICOLON],
@@ -111,6 +129,7 @@ P2_KEY_BINDINGS: Dict[str, List[int]] = {
     "block": [pygame.K_KP6, pygame.K_SLASH],
     "special": [pygame.K_KP8, pygame.K_LEFTBRACKET],
     "super": [pygame.K_KP9, pygame.K_RIGHTBRACKET],
+    "signature": [pygame.K_KP_MULTIPLY, pygame.K_EQUALS],
     "build": [pygame.K_KP7],
     "pickup": [pygame.K_KP3],
     "shield_front": [pygame.K_KP0],
@@ -144,7 +163,10 @@ def load_bindings(player: int = 1, path: Optional[str] = None) -> Dict[str, Bind
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
         saved = data.get(f"p{player}", {})
+        old = int(data.get("version", 1)) < CONTROLS_VERSION
         for name, value in saved.items():
+            if old and name in _V1_DROPPED:
+                continue
             if name in merged:
                 keys = _as_key_list(value)
                 if keys:
@@ -159,7 +181,7 @@ def save_bindings(p1: Dict[str, Binding], p2: Optional[Dict[str, Binding]] = Non
     """Write bindings to data/controls.json and refresh the global handler."""
     path = path or CONTROLS_PATH
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    data = {"p1": {k: _as_key_list(v) for k, v in p1.items()}}
+    data = {"version": CONTROLS_VERSION, "p1": {k: _as_key_list(v) for k, v in p1.items()}}
     if p2 is not None:
         data["p2"] = {k: _as_key_list(v) for k, v in p2.items()}
     with open(path, "w", encoding="utf-8") as fh:
@@ -264,8 +286,10 @@ class _Gamepad:
         return {
             "left": self._button("left") or lx < -STICK_DEADZONE,
             "right": self._button("right") or lx > STICK_DEADZONE,
-            "jump": self._button("up") or ly < -0.6,
-            "crouch": self._button("down") or ly > 0.6,
+            "step_in": ly < -STICK_DEADZONE,
+            "step_out": ly > STICK_DEADZONE,
+            "jump": self._button("up"),
+            "crouch": self._button("down"),
             "light_punch": self._button("x"),
             "heavy_punch": self._button("y"),
             "light_kick": self._button("a"),
@@ -273,7 +297,8 @@ class _Gamepad:
             "block": self._button("rb"),
             "special": self._button("lb"),
             "super": rt > 0.5,
-            "throw": lt > 0.5,
+            "signature": lt > 0.5,
+            "throw": False,
             "build": self._button("r3"),
             "pickup": self._button("l3"),
             "burst": self._button("back"),
@@ -433,9 +458,11 @@ class InputHandler:
         elif pad_burst or ((h("block") and h("special")) and (
                 "block" in just_pressed or "special" in just_pressed)):
             new_action = Action.BURST
-        # 2. Super
+        # 2. Super and Signature
         elif "super" in just_pressed:
             new_action = Action.SUPER
+        elif "signature" in just_pressed:
+            new_action = Action.SIGNATURE
         # 2.5 Shield Wall & Arena Rumble actions
         elif enable_shield_wall and "shield_front" in just_pressed:
             new_action = Action.SHIELD_FRONT
@@ -507,11 +534,26 @@ class InputHandler:
             return Action.BLOCK_LOW if h("crouch") else Action.BLOCK
         if h("crouch"):
             return Action.CROUCH
-        if h("right"):
-            return Action.FORWARD if facing_right else Action.BACK
-        if h("left"):
-            return Action.BACK if facing_right else Action.FORWARD
-        return Action.IDLE
+        depth = (1 if h("step_in") else 0) - (1 if h("step_out") else 0)
+        horizontal = 0
+        if h("right") and not h("left"):
+            horizontal = 1 if facing_right else -1
+        elif h("left") and not h("right"):
+            horizontal = -1 if facing_right else 1
+        return movement_action(horizontal, depth)
+
+
+_MOVES = {
+    (0, 0): Action.IDLE, (1, 0): Action.FORWARD, (-1, 0): Action.BACK,
+    (0, 1): Action.STEP_IN, (0, -1): Action.STEP_OUT,
+    (1, 1): Action.FORWARD_IN, (1, -1): Action.FORWARD_OUT,
+    (-1, 1): Action.BACK_IN, (-1, -1): Action.BACK_OUT,
+}
+
+
+def movement_action(horizontal: int, depth: int) -> Action:
+    """Walk action for a (forward/back, into/out of screen) direction pair."""
+    return _MOVES[(max(-1, min(1, horizontal)), max(-1, min(1, depth)))]
 
 
 # Global handler for convenient backward-compatible calls (player 1).

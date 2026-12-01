@@ -336,6 +336,9 @@ def _draw_fighter_hud(
             pygame.draw.polygon(surface, (35, 40, 58), d_pts)
             pygame.draw.polygon(surface, (120, 130, 155), d_pts, 1)
 
+    # 7b. Signature move badge: fills while on cooldown, glows when ready
+    _draw_signature_badge(surface, fighter, name, bar_x, bar_w, diam_y, left_aligned, now, accent_col)
+
     # 8. Adrenaline Boost Badge when active (< 25% HP for AI)
     if difficulty and health < 0.25:
         tag_surf = font_sub.render("ADRENALINE BOOST", True, WHITE)
@@ -363,6 +366,43 @@ def _draw_fighter_hud(
         pygame.draw.polygon(surface, ring_col, h_pts, 2)
         sw_txt = font_sub.render(f"{sw_energy}%", True, WHITE)
         surface.blit(sw_txt, sw_txt.get_rect(center=(hx, hy)))
+
+
+def _draw_signature_badge(surface, fighter, name, bar_x, bar_w, cy, left_aligned, now, accent_col):
+    try:
+        from backend.ai.actions import Action
+        from backend.engine.constants import SIGNATURE_COOLDOWN_FRAMES
+        from backend.engine.moves import get_move
+        move = get_move(name, Action.SIGNATURE)
+    except Exception:
+        return
+    if move is None:
+        return
+    cd = int(getattr(fighter, "signature_cooldown", 0) or 0)
+    ready = cd <= 0
+    font = _get_font(14)
+    label = move.name.upper() + ("  READY" if ready else "")
+    txt = font.render(label, True, (255, 250, 235) if ready else (170, 178, 196))
+    w = txt.get_width() + 16
+    h = 16
+    x = (bar_x + bar_w - w) if left_aligned else bar_x
+    rect = pygame.Rect(x, cy - h // 2, w, h)
+    pygame.draw.rect(surface, (16, 20, 32), rect, border_radius=8)
+    frac = 1.0 if ready else max(0.0, 1.0 - cd / float(SIGNATURE_COOLDOWN_FRAMES))
+    fw = int(w * frac)
+    if fw > 2:
+        fill = pygame.Rect(x if left_aligned else x + w - fw, rect.y, fw, h)
+        if ready:
+            pulse = 0.5 + 0.5 * math.sin(now * 7.0)
+            col = tuple(int(min(255, c * (0.75 + 0.35 * pulse))) for c in accent_col)
+        else:
+            col = (60, 70, 96)
+        pygame.draw.rect(surface, col, fill, border_radius=8)
+    pygame.draw.rect(surface, accent_col if ready else (110, 120, 145), rect, 1, border_radius=8)
+    if ready:
+        shadow = font.render(label, True, (0, 0, 0))
+        surface.blit(shadow, shadow.get_rect(center=(rect.centerx + 1, rect.centery + 1)))
+    surface.blit(txt, txt.get_rect(center=rect.center))
 
 
 def _draw_hex_timer(

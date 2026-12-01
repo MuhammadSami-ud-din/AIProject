@@ -19,7 +19,7 @@ import numpy as np
 import pygame
 
 from backend.ai.actions import Action
-from backend.engine.constants import ARENA_WIDTH
+from backend.engine.constants import ARENA_HALF_DEPTH, ARENA_WIDTH
 from backend.engine.moves import HitLevel, get_move
 from frontend.render3d import meshes, shaders
 from frontend.render3d.animation import V_SCALE, FighterAnimator, fighter_height_px, get_clip
@@ -84,6 +84,11 @@ ITEM_COLOURS = {
 
 def _px_x(x):
     return (x - ARENA_WIDTH / 2.0) * PX_TO_M
+
+
+def _px_z(z):
+    """Engine depth (+ into the screen) -> world z (camera looks down -Z)."""
+    return -float(z or 0.0) * PX_TO_M
 
 
 class Renderer3D:
@@ -184,16 +189,29 @@ class Renderer3D:
     # ------------------------------------------------------------------
     def _build_backdrop_mesh(self):
         # a gently curved panorama behind the stage
-        segs = 24
+        # The painting covers the central 1.25 rad; the panorama continues to
+        # +-1.25 rad with the painting mirrored, so the camera can swing round
+        # the 3D floor without ever seeing the edge.
         R = 26.0
-        width_ang = 1.25  # radians covered
+        paint_ang = 1.25
+        width_ang = 2.5
+        segs = 50
         h = 21.0
         bottom = -4.6
+
+        def _u(ang):
+            t = (ang + paint_ang / 2) / paint_ang
+            if t < 0.0:
+                return -t
+            if t > 1.0:
+                return 2.0 - t
+            return t
+
         verts = []
         for i in range(segs):
             a0 = -width_ang / 2 + width_ang * i / segs
             a1 = -width_ang / 2 + width_ang * (i + 1) / segs
-            u0, u1 = i / segs, (i + 1) / segs
+            u0, u1 = _u(a0), _u(a1)
             p = []
             for a, u in ((a0, u0), (a1, u1)):
                 x = math.sin(a) * R
@@ -287,6 +305,8 @@ class Renderer3D:
         for idx, (d_prev, d, a_prev, a) in ((2, (prev_state.fighter2, f2, prev_state.fighter1, f1)),
                                           (1, (prev_state.fighter1, f1, prev_state.fighter2, f2))):
             self._detect_events(idx, d_prev, d, a_prev, a, prev_state, state)
+        for idx, (fp, fn) in ((1, (prev_state.fighter1, f1)), (2, (prev_state.fighter2, f2))):
+            self._signature_events(idx, fp, fn)
         if state.super_freeze_frames > 0 and getattr(prev_state, "super_freeze_frames", 0) == 0:
             att = self.fighters.get(getattr(state, "super_attacker", 1) or 1)
             if att is not None:
@@ -377,6 +397,73 @@ class Renderer3D:
             self.particles.burst(anim_d.chest_pos, (1.0, 0.9, 0.7))
             self.camera.kick(2.5, direction, push=1.0)
 
+    def _signature_events(self, idx, fp, f):
+        """One-shot effects when a Signature move starts / hits its active frames."""
+        if f.current_action != Action.SIGNATURE or f.attack_phase == "none":
+            return
+        a = self.fighters[idx]
+        started = fp.current_action != Action.SIGNATURE or fp.attack_phase == "none"
+        went_active = f.attack_phase == "active" and (fp.attack_phase != "active" or started)
+        char = a.character
+        if started:
+            c = a.model.accent
+            self.particles.emit([a.chest_pos], (0, 0, 0), (c[0] * 4, c[1] * 4, c[2] * 4, 0.9), 0.35, 0.16,
+                                kind=4, grow=1.5)
+            self.particles.ground_ring(a.root_pos, c, 0.2, 3.0, 0.3)
+            for _ in range(3):
+                self.particles.aura(a.root_pos + np.array((0, 0.9, 0)), c, 4)
+            self.camera.kick(0.4, (0, 1, 0), push=0.35)
+        if not went_active:
+            return
+        face = 1.0 if a.facing >= 0 else -1.0
+        if char == "Crimson":
+            self.particles.fire_column(a.root_pos + np.array((0.25 * face, 0.0, 0.0)))
+            self.camera.kick(1.2, (0, 1, 0), push=0.5)
+            self.screen_flash = max(self.screen_flash, 0.15)
+        elif char == "Steel":
+            hit_pos = a.root_pos + np.array((0.45 * face, 0.0, 0.0))
+            self.particles.quake(hit_pos)
+            self.camera.kick(2.2, (0, -1, 0), tilt=1.5 * face, push=0.4)
+            self.screen_flash = max(self.screen_flash, 0.2)
+        elif char == "Shadow":
+            self.particles.emit([a.chest_pos], (0, 0, 0), (3.0, 1.4, 4.0, 0.8), 0.15, 0.25, kind=2, grow=3.5)
+            self.particles.cyclone(a.root_pos + np.array((0, 0.85, 0)), self.time, rate=30)
+            self.camera.kick(0.8, (face, 0, 0))
+        else:
+            tip = a.tips.get(1, a.chest_pos)
+            self.particles.sun_burst(tip + np.array((0.15 * face, 0.0, 0.0)), face)
+            self.camera.kick(1.6, (face, 0, 0), push=0.6)
+            self.screen_flash = max(self.screen_flash, 0.3)
+
+    def _signature_fx(self, a, dt):
+        """Continuous per-frame effects while a Signature move is running."""
+        f = a.f
+        if f is None or f.current_action != Action.SIGNATURE or f.attack_phase == "none":
+            return
+        phase = f.attack_phase
+        char = a.character
+        if char == "Crimson":
+            if phase in ("startup", "active"):
+                for limb in (2, 1):
+                    self.particles.flames(a.tips[limb], rate=4)
+                self.particles.flames(a.root_pos + np.array((0, 0.6, 0)), rate=3, spread=0.3)
+        elif char == "Steel":
+            if phase == "startup":
+                self.particles.aura(a.root_pos + np.array((0, 0.9, 0)), (0.55, 0.8, 1.0), 2)
+                for limb in (1, 2):
+                    self.particles.flames(a.tips[limb], rate=2, colour=(0.45, 0.75, 1.0), spread=0.06, rise=0.8)
+        elif char == "Shadow":
+            if phase in ("startup", "active"):
+                self.particles.cyclone(a.root_pos + np.array((0, 0.85, 0)), self.time,
+                                       rate=12 if phase == "active" else 4)
+        else:
+            if phase == "startup":
+                mid = (a.tips[1] + a.tips[2]) * 0.5
+                self.particles.sun_gather(mid, rate=5)
+                self.particles.aura(a.root_pos + np.array((0, 0.9, 0)), (1.0, 0.82, 0.3), 2)
+            elif phase == "active":
+                self.particles.flames(a.tips[1], rate=3, colour=(1.0, 0.82, 0.3), spread=0.08, rise=1.0)
+
     def _contact_point(self, anim_a, anim_d, use_limb=True):
         target = anim_d.chest_pos
         if use_limb and anim_a.limb in anim_a.tips:
@@ -393,8 +480,8 @@ class Renderer3D:
     # ------------------------------------------------------------------
     # Rendering
     # ------------------------------------------------------------------
-    def world_to_screen(self, x_px: float, height_m: float = 1.9):
-        p = self.camera.project((_px_x(x_px), height_m, 0.0), self.width, self.height)
+    def world_to_screen(self, x_px: float, height_m: float = 1.9, z_px: float = 0.0):
+        p = self.camera.project((_px_x(x_px), height_m, _px_z(z_px)), self.width, self.height)
         return p if p is not None else (self.width / 2, self.height / 2)
 
     def _set(self, prog, name, value):
@@ -622,8 +709,10 @@ class Renderer3D:
         # interpolated x for smooth motion
         prev = self.prev_state
         x1, x2 = state.fighter1.x, state.fighter2.x
-        a1.compute(frac, x1, dt, z=0.0)
-        a2.compute(frac, x2, dt, z=0.0)
+        z1 = _px_z(getattr(state.fighter1, "z", 0.0))
+        z2 = _px_z(getattr(state.fighter2, "z", 0.0))
+        a1.compute(frac, x1, dt, z=z1, opp_pos=(_px_x(x2), z2))
+        a2.compute(frac, x2, dt, z=z2, opp_pos=(_px_x(x1), z1))
 
         # camera
         super_focus = None
@@ -641,7 +730,8 @@ class Renderer3D:
             loser = a1 if state.fighter1.health <= state.fighter2.health else a2
             kof = loser.root_pos
         self.camera.update(a1.root_pos[0], a2.root_pos[0], a1.root_pos[1], a2.root_pos[1], dt,
-                           super_focus=super_focus, ko_focus=kof, intro=intro)
+                           super_focus=super_focus, ko_focus=kof, intro=intro,
+                           z1=a1.root_pos[2], z2=a2.root_pos[2])
         vp = self.camera.viewproj
         vp_bytes = gl_bytes(vp)
         dim = 0.75 if super_focus is not None else 0.0
@@ -654,9 +744,11 @@ class Renderer3D:
             if a.f is not None and a.f.is_fury if hasattr(a.f, "is_fury") else False:
                 if self.particles.rng.random() < 0.15:
                     self.particles.aura(a.root_pos + np.array((0, 0.9, 0)), (1.0, 0.25, 0.1), 1)
+        for a in (a1, a2):
+            self._signature_fx(a, dt)
         for p in getattr(state, "projectiles", []):
             owner = self.fighters.get(p.owner, a1)
-            pos = (_px_x(p.x), getattr(p, "height", 50.0) * V_SCALE + 0.15, 0.0)
+            pos = (_px_x(p.x), getattr(p, "height", 50.0) * V_SCALE + 0.15, _px_z(getattr(p, "z", 0.0)))
             c = owner.model.accent
             self.particles.emit([pos], (-np.sign(p.vx) * 0.5, 0.0, 0.0), (c[0] * 4, c[1] * 4, c[2] * 4, 0.9),
                                 0.16, 0.18, kind=0, grow=-0.5)
@@ -771,7 +863,8 @@ class Renderer3D:
         self._set(self.p_floor, "u_gloss", sp.gloss)
         self._set(self.p_floor, "u_time", self.time)
         self._set(self.p_floor, "u_wall", WALL_X)
-        blobs = np.array((a1.root_pos[0], 0.0, a2.root_pos[0], 0.0), dtype="f4")
+        self._set(self.p_floor, "u_depth", ARENA_HALF_DEPTH * PX_TO_M)
+        blobs = np.array((a1.root_pos[0], a1.root_pos[2], a2.root_pos[0], a2.root_pos[2]), dtype="f4")
         self._write(self.p_floor, "u_blob", blobs.tobytes())
         self._set(self.p_floor, "u_blob_r", (0.45 / (1.0 + a1.root_pos[1] * 1.2), 0.45 / (1.0 + a2.root_pos[1] * 1.2)))
         self.vao_floor.render()
@@ -803,7 +896,7 @@ class Renderer3D:
             for p in projs:
                 owner = self.fighters.get(p.owner, a1)
                 c = owner.model.accent
-                pos = (_px_x(p.x), getattr(p, "height", 50.0) * V_SCALE + 0.15, 0.0)
+                pos = (_px_x(p.x), getattr(p, "height", 50.0) * V_SCALE + 0.15, _px_z(getattr(p, "z", 0.0)))
                 bx.append((pos, (0.22, 0.12, 0.12), c, (0.2, 0.0, 4.0, 0.0), (self.time * 900) % 360))
             n = self._box_batch(bx)
             self._write(self.p_char, "u_bones", self._identity_bones)

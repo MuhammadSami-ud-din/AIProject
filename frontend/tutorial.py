@@ -98,15 +98,22 @@ LESSONS = [
         "target_actions": [Action.DASH, Action.BACKDASH],
     },
     {
+        "id": "sidestep",
+        "title": "3D Movement: Sidestep",
+        "instruction": "Hold W / S to step into or out of the screen. Sidestep dodges straight attacks.",
+        "target_actions": [Action.STEP_IN, Action.STEP_OUT, Action.FORWARD_IN, Action.FORWARD_OUT,
+                           Action.BACK_IN, Action.BACK_OUT],
+    },
+    {
         "id": "jump",
         "title": "Jump",
-        "instruction": "Press W to jump into the air.",
+        "instruction": "Press SPACE to jump into the air.",
         "target_actions": [Action.JUMP],
     },
     {
         "id": "crouch",
         "title": "Crouch",
-        "instruction": "Hold S to crouch low under high attacks.",
+        "instruction": "Hold C to crouch low under high attacks.",
         "target_actions": [Action.CROUCH],
     },
     {
@@ -138,6 +145,12 @@ LESSONS = [
         "title": "Super Move",
         "instruction": "Press P to unleash your warrior's Super Attack!",
         "target_actions": [Action.SUPER],
+    },
+    {
+        "id": "signature",
+        "title": "Signature Move",
+        "instruction": "Press H for your fighter's Signature Move (recharges in 7 seconds).",
+        "target_actions": [Action.SIGNATURE],
     },
     {
         "id": "throw",
@@ -367,7 +380,7 @@ def run_tutorial(
         # Overlay Panel 3: Key Controls Reference Panel (Top Right)
         # --------------------------------------------------------------
         b = current_bindings()
-        ctrl_rect = pygame.Rect(SCREEN_WIDTH - 280, 115, 260, 220)
+        ctrl_rect = pygame.Rect(SCREEN_WIDTH - 280, 115, 260, 266)
         draw_obsidian_card(surface, ctrl_rect, is_selected=False, border_radius=8)
 
         surface.blit(font_small.render("COMMAND CONTROLS", True, (255, 215, 80)), (ctrl_rect.x + 12, ctrl_rect.y + 8))
@@ -375,10 +388,12 @@ def run_tutorial(
         controls_list = [
             f"Walk / Dash: {_format_key(b['left'])} / {_format_key(b['right'])}",
             f"Jump / Crouch: {_format_key(b['jump'])} / {_format_key(b['crouch'])}",
+            f"3D Step: {_format_key(b.get('step_in', 0))} / {_format_key(b.get('step_out', 0))}",
             f"Punches: {_format_key(b['light_punch'])} (L) / {_format_key(b['heavy_punch'])} (H)",
             f"Kicks: {_format_key(b['light_kick'])} (L) / {_format_key(b['heavy_kick'])} (H)",
             f"Guard / Block: {_format_key(b['block'])}",
             f"Special / Super: {_format_key(b['special'])} / {_format_key(b['super'])}",
+            f"Signature: {_format_key(b.get('signature', 0))}",
             f"Throw: {_format_key(b['light_punch'])}+{_format_key(b['light_kick'])}",
             f"Burst: {_format_key(b['block'])}+{_format_key(b['special'])}",
         ]

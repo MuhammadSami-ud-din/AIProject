@@ -1,7 +1,7 @@
 # AIProject
-A 2.5D fighting game featuring a reinforcement-learning-based combat AI, built as an Artificial Intelligence course project.
+A 3D fighting game featuring a reinforcement-learning-based combat AI, built as an Artificial Intelligence course project.
 
-Fights are rendered in real-time 3D (moderngl) on a 2D gameplay plane; menus and HUD use pygame-ce.
+Fights are rendered in real-time 3D (moderngl) on a 3D arena floor; menus and HUD use pygame-ce.
 If OpenGL is unavailable the game falls back to the classic 2D sprite renderer
 (also selectable in Settings → Fight Graphics, or with `FIGHT_RENDERER=2d`).
 
@@ -12,8 +12,25 @@ uv sync                      # first time: install dependencies (Python 3.14+)
 uv run python -m frontend    # launch the game
 ```
 
-Controls: P1 `A/D` move, `W` jump, `S` crouch, `J K U I` attacks, `L` block, `O` special, `P` super.
-P2 (Local Versus) uses arrows + numpad. Gamepads are supported. Rebind keys in Settings → Controls.
+Fights take place on a full 3D floor: walk left/right **and** into/out of the screen.
+Stepping off the fight line dodges straight attacks; idle fighters drift back onto the line.
+
+| P1 key | Action |
+|---|---|
+| `A` / `D` | walk left / right (double-tap: dash / backdash) |
+| `W` / `S` | step into / out of the screen (combine with `A`/`D` for diagonals) |
+| `Space` / `C` | jump / crouch |
+| `J K U I` | light punch, heavy punch, light kick, heavy kick |
+| `L` / `O` / `P` | block / special / super |
+| `H` | **Signature move** (one per fighter, 7 s cooldown) |
+
+Signature moves: Crimson *Inferno Dragon Rush* (armoured flaming rush + launcher), Steel *Titan Quake*
+(floor-wide shockwave that hits sidesteppers, block low), Shadow *Phantom Cyclone* (invulnerable 720°
+blade spin that tracks sideways), Golden *Sunburst Palm* (guard-crushing palm, wall bounce).
+
+P2 (Local Versus): arrows move in 3D, `Right Shift` jump, `Numpad +`/`\` crouch, numpad attacks,
+`Numpad *`/`=` signature. Gamepads: left stick moves in 3D, LT = signature.
+Rebind keys in Settings → Controls.
 
 ## Tests
 

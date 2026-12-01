@@ -29,6 +29,13 @@ def resolve_pushboxes(f1, f2, arena_width: float = 800.0, **kwargs) -> None:
     right_bound = float(kwargs.get("right_bound", arena_width))
 
     min_sep = min_separation(f1.character_name, f2.character_name)
+    # 3D floor: bodies are round. Offset in depth, they can stand closer in x
+    # (and fully pass each other once the depth gap exceeds the body size).
+    dz = abs(getattr(f2, "z", 0.0) - getattr(f1, "z", 0.0))
+    if dz >= min_sep:
+        return
+    if dz > 0.0:
+        min_sep = (min_sep * min_sep - dz * dz) ** 0.5
     dx = f2.x - f1.x
     if abs(dx) >= min_sep:
         return

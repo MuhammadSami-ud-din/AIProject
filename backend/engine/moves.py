@@ -69,6 +69,12 @@ class MoveData:
     # None = default for the hit level (see vertical_range).
     hitbox_y: tuple[float, float] | None = None
     anti_air: bool = False        # Beats air attacks during startup/active
+    # 3D floor: extra depth tolerance (wide arcs / shockwaves hit fighters who
+    # stepped off the fight line) and forward travel per startup/active frame.
+    depth_reach: float = 0.0
+    lunge: float = 0.0
+    guard_drain_mult: float = 1.0  # multiplies guard-meter drain on block
+    is_signature: bool = False
 
     @property
     def health_damage(self) -> float:
@@ -705,6 +711,110 @@ GOLDEN_SPECIALS: dict[Action, MoveData] = {
 }
 
 # ---------------------------------------------------------------------------
+# Signature moves: one showpiece per character on its own key (cooldown based,
+# no meter). Each one is built to answer the 3D floor differently.
+# ---------------------------------------------------------------------------
+SIGNATURE_MOVES: dict[str, MoveData] = {
+    # Crimson: dashes in with a burning rush and finishes with a flaming
+    # uppercut that launches. Armoured through one hit while charging in.
+    "Crimson": MoveData(
+        name="Inferno Dragon Rush",
+        action=Action.SIGNATURE,
+        damage=17.0,
+        startup=12,
+        active=8,
+        recovery=22,
+        on_block=-10,
+        hitstun=34,
+        blockstun=19,
+        reach=104.0,
+        hit_level=HitLevel.MID,
+        launch=True,
+        armor=1,
+        lunge=8.0,
+        depth_reach=24.0,
+        hitbox_y=(10.0, 170.0),
+        pushback_hit=40.0,
+        pushback_block=36.0,
+        meter_gain_hit=14.0,
+        meter_gain_block=4.0,
+        is_signature=True,
+    ),
+    # Steel: leaps and slams the floor; the shockwave rolls across the whole
+    # arena depth, so sidestepping does not escape it. Must be blocked low.
+    "Steel": MoveData(
+        name="Titan Quake",
+        action=Action.SIGNATURE,
+        damage=15.0,
+        startup=18,
+        active=6,
+        recovery=24,
+        on_block=-8,
+        hitstun=30,
+        blockstun=21,
+        reach=185.0,
+        hit_level=HitLevel.LOW,
+        knockdown=True,
+        armor=2,
+        depth_reach=170.0,
+        pushback_hit=46.0,
+        pushback_block=40.0,
+        meter_gain_hit=14.0,
+        meter_gain_block=4.0,
+        is_signature=True,
+    ),
+    # Shadow: vanishes into a spinning blade cyclone that tracks sideways
+    # (360-degree hitbox) and pops the victim up.
+    "Shadow": MoveData(
+        name="Phantom Cyclone",
+        action=Action.SIGNATURE,
+        damage=13.0,
+        startup=6,
+        active=14,
+        recovery=18,
+        on_block=-6,
+        hitstun=30,
+        blockstun=25,
+        reach=118.0,
+        hit_level=HitLevel.MID,
+        launch=True,
+        invulnerable_frames=8,
+        lunge=5.0,
+        depth_reach=90.0,
+        pushback_hit=34.0,
+        pushback_block=30.0,
+        meter_gain_hit=12.0,
+        meter_gain_block=4.0,
+        is_signature=True,
+    ),
+    # Golden: gathers sunlight into one palm strike. Slow, but it crushes
+    # guards (4x guard drain) and wall-bounces on hit.
+    "Golden": MoveData(
+        name="Sunburst Palm",
+        action=Action.SIGNATURE,
+        damage=19.0,
+        startup=15,
+        active=4,
+        recovery=20,
+        on_block=-4,
+        hitstun=32,
+        blockstun=19,
+        reach=118.0,
+        hit_level=HitLevel.MID,
+        wall_bounce=True,
+        knockdown=True,
+        guard_drain_mult=4.0,
+        depth_reach=20.0,
+        pushback_hit=60.0,
+        pushback_block=50.0,
+        meter_gain_hit=14.0,
+        meter_gain_block=5.0,
+        is_signature=True,
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
 # Canned Sequences / Strings per Character (Phase 2)
 # ---------------------------------------------------------------------------
 CHARACTER_STRINGS: dict[str, list[tuple[Action, ...]]] = {
@@ -755,20 +865,25 @@ def _create_character_moveset(
     return moveset
 
 
+def _with_signature(moveset: dict[Action, MoveData], name: str) -> dict[Action, MoveData]:
+    moveset[Action.SIGNATURE] = SIGNATURE_MOVES[name]
+    return moveset
+
+
 # Per-character movesets: one dict per character
 CHARACTER_MOVES: dict[str, dict[Action, MoveData]] = {
-    "Crimson": _create_character_moveset(
+    "Crimson": _with_signature(_create_character_moveset(
         damage_scale=1.2, reach_scale=0.9, specials=CRIMSON_SPECIALS
-    ),
-    "Steel": _create_character_moveset(
+    ), "Crimson"),
+    "Steel": _with_signature(_create_character_moveset(
         damage_scale=1.0, reach_scale=1.0, specials=STEEL_SPECIALS
-    ),
-    "Shadow": _create_character_moveset(
+    ), "Steel"),
+    "Shadow": _with_signature(_create_character_moveset(
         damage_scale=0.85, reach_scale=1.15, specials=SHADOW_SPECIALS
-    ),
-    "Golden": _create_character_moveset(
+    ), "Shadow"),
+    "Golden": _with_signature(_create_character_moveset(
         damage_scale=1.0, reach_scale=1.0, specials=GOLDEN_SPECIALS
-    ),
+    ), "Golden"),
 }
 
 

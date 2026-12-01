@@ -26,8 +26,10 @@ All keys are rebindable in the Settings menu. The standard defaults are:
 | `A` / `D` | **Walk Backward / Forward** | Standard ground movement. |
 | **Double-tap** `D` (toward) | **Forward Dash** | A burst of speed (about 3x walk speed) that decelerates over 14 frames (~95 px). Attacking, blocking or jumping ends the dash early. |
 | **Double-tap** `A` (away) | **Backdash** | A committed 16-frame move that travels back ~90 px with a decelerating burst and grants **4 frames of full invulnerability** for whiff punishing. |
-| `W` | **Jump** | Parabolic jump arc (40 frames, apex ~110 px). Holding `A`/`D` in the air gives small air control (half walk speed; full speed in Rumble / Shield Wall). |
-| `S` | **Crouch** | Shrinks the hurtbox (60 px instead of 100 px) so high-aimed attacks such as Heavy Kick whiff; enables crouching normals and low blocking. |
+| `W` / `S` | **Step into / out of the screen** | The arena is a full 3D floor. Stepping (the first 8 frames are a quick sidestep) moves off the fight line, and attacks only connect within ~34 px of depth, so a well-timed sidestep makes straight attacks and projectiles whiff. Combine with `A`/`D` to walk diagonally. Idle fighters drift back onto the line. |
+| `Space` | **Jump** | Parabolic jump arc (40 frames, apex ~110 px). Holding `A`/`D` in the air gives small air control (half walk speed; full speed in Rumble / Shield Wall). |
+| `C` | **Crouch** | Shrinks the hurtbox (60 px instead of 100 px) so high-aimed attacks such as Heavy Kick whiff; enables crouching normals and low blocking. |
+| `H` | **Signature Move** | One showpiece per fighter on a 7 s cooldown (ready 3 s into each round): Crimson *Inferno Dragon Rush*, Steel *Titan Quake* (hits across the whole floor depth, block low), Shadow *Phantom Cyclone*, Golden *Sunburst Palm* (4x guard drain). |
 
 ### Universal Attacks & Normals
 | Input | Attack | Damage | Startup | On block | Properties |
@@ -37,10 +39,10 @@ All keys are rebindable in the Settings menu. The standard defaults are:
 | `U` | **Light Kick** | 4 HP | 5 frames | 0 | Safe mid-range poke. |
 | `I` | **Heavy Kick** | 10 HP | 12 frames | -8 | Longest normal; aimed **high** — whiffs on crouching opponents; wall bounce. |
 | `D + K` | **Overhead Strike** | 7 HP | 14 frames | -4 | Hits **HIGH**: must be blocked standing. |
-| `S + J` | **Crouching Jab** | 2 HP | 4 frames | +1 | Hits **LOW**. |
-| `S + U` | **Crouching Kick** | 3.5 HP | 6 frames | -2 | Hits **LOW**. |
-| `S + I` | **Low Sweep** | 6 HP | 8 frames | -12 | Hits **LOW**; knocks down. Lows hug the floor and whiff on airborne opponents. |
-| `S + K` | **Anti-Air Uppercut** | 8 HP | 6 frames | -10 | Reaches high and **beats jump attacks** during its startup/active frames; launches. |
+| `C + J` | **Crouching Jab** | 2 HP | 4 frames | +1 | Hits **LOW**. |
+| `C + U` | **Crouching Kick** | 3.5 HP | 6 frames | -2 | Hits **LOW**. |
+| `C + I` | **Low Sweep** | 6 HP | 8 frames | -12 | Hits **LOW**; knocks down. Lows hug the floor and whiff on airborne opponents. |
+| `C + K` | **Anti-Air Uppercut** | 8 HP | 6 frames | -10 | Reaches high and **beats jump attacks** during its startup/active frames; launches. |
 | `J` / `K` / `U` / `I` in the air | **Jump Punch / Kick** | 4–6 HP | 4–7 frames | +2 / 0 | Hits **HIGH**; reaches down from the jumper's height. |
 | `J + U` | **Normal Throw** | 10 HP | 4 frames | Unblockable | Beats standing and crouching guard; loses to attack startup; misses airborne opponents. |
 
@@ -50,7 +52,7 @@ All keys are rebindable in the Settings menu. The standard defaults are:
 | Input | Action | Details |
 | :--- | :--- | :--- |
 | `L` (hold) | **Standing High Block** | Blocks **High** and **Mid** attacks. Vulnerable to Low attacks and Throws. |
-| `S + L` (hold) | **Crouching Low Block** | Blocks **Low** and **Mid** attacks. Vulnerable to Overheads and Throws. |
+| `C + L` (hold) | **Crouching Low Block** | Blocks **Low** and **Mid** attacks. Vulnerable to Overheads and Throws. |
 | `L` (fresh press 1–4f before hit) | **Perfect Parry** | Negates **100% of damage**, staggers the attacker for 22 frames and grants **+12 Super Meter**. Works against projectiles too (no stagger). A press that does not parry starts a **24-frame parry lockout**: during it a new press still blocks but cannot parry, so mashing block does not parry everything. |
 | `J + U` (within 7f) | **Throw Tech** | Press Throw within 7 frames of being grabbed to break free; both fighters are pushed apart. Two throws on the same frame also clash as a tech. |
 | `L + O` (while being hit) | **Burst** | Costs **50 Super Meter**; breaks out of an enemy combo, pushes the attacker 140 px away and staggers them for 20 frames. Once per round. |
@@ -64,7 +66,7 @@ You **cannot be thrown** for 10 frames after waking up, while in hitstun/blockst
 | `O` | **Special Neutral** | `SPECIAL_NEUTRAL` |
 | `D + O` (toward) | **Special Forward** | `SPECIAL_FORWARD` |
 | `A + O` (away) | **Special Back** | `SPECIAL_BACK` |
-| `S + O` | **Special Down** | `SPECIAL_DOWN` |
+| `C + O` | **Special Down** | `SPECIAL_DOWN` |
 | `P` | **Super Move** | `SUPER` — 100 Meter *(60 in Fury)*; triggers a **15-frame cinematic freeze**. Buttons pressed during the freeze are buffered and come out on the first frame after it. |
 
 Each character's moves for these slots are listed in section 5.
@@ -80,7 +82,7 @@ Each character's moves for these slots are listed in section 5.
 
 ### High, Low, and Mid Guard Rules
 - **High Attacks** (Overheads, aerial strikes): Must be blocked standing (`L`). Crouching guard will be hit.
-- **Low Attacks** (Sweeps, crouching kicks): Must be blocked crouching (`S + L`). Standing guard will be hit.
+- **Low Attacks** (Sweeps, crouching kicks): Must be blocked crouching (`C + L`). Standing guard will be hit.
 - **Mid Attacks** (Jabs, punches, basic kicks): Can be blocked either standing or crouching.
 - **Throws**: Unblockable by both standing and crouching guards. Throws beat blocking, but lose to any attack active during throw startup.
 
@@ -132,7 +134,7 @@ High-damage fighter (1.2x damage, 0.9x reach) specializing in forward pressure a
 - `O`: **Rising Uppercut** — Anti-air launcher (beats jump attacks, reaches high). 11 HP, 5f.
 - `D + O`: **Crimson Rush** — Long-reach (115 px) rush punch. 12 HP, 8f, -6 on block.
 - `A + O`: **Berserker Charge** — Charge with 1 hit of armor (absorbs one attack, taking 50% damage, without flinching). 9 HP, 11f.
-- `S + O`: **Clinch Slam** — Short-range command grab that ground-bounces the opponent for a follow-up. 14 HP, 7f.
+- `C + O`: **Clinch Slam** — Short-range command grab that ground-bounces the opponent for a follow-up. 14 HP, 7f.
 - `P`: **Blood Fury** — Super. 32 HP, 5f, knockdown.
 
 ### Steel Guardian (Archetype: Counter & Defense)
@@ -140,7 +142,7 @@ Sturdy fighter with projectile reflection and counter stances. *Passive*: takes 
 - `O`: **Punisher Grip** — Slow command grab that beats blocking. 16 HP, 14f.
 - `D + O`: **Shield Bash** — Long-reach bash; costs **25 meter**. 8 HP, 7f.
 - `A + O`: **Reflector** — Barrier that reflects projectiles back at the sender (new owner: Steel).
-- `S + O`: **Iron Wall** — Counter stance; if struck during it, Steel absorbs the hit and strikes back (16 HP counter).
+- `C + O`: **Iron Wall** — Counter stance; if struck during it, Steel absorbs the hit and strikes back (16 HP counter).
 - `P`: **Fortress Crush** — Counter super; triggers when struck during its stance (35 HP counter).
 
 ### Shadow Striker (Archetype: High-Mobility Hit-and-Run)
@@ -148,15 +150,15 @@ Agile fighter (0.85x damage, 1.15x reach, 1.3x speed).
 - `O`: **Energy Dart** — Horizontal projectile (6 HP base, 12 px/frame). Limits: one in flight, 2.5 s cooldown, 4 per round. Can be jumped over.
 - `D + O`: **Shadow Step** — Ground-only teleport: slips behind a close opponent (within 140 px) or steps 75 px forward, with 6 invulnerable frames.
 - `A + O`: **Feint Strike** — Fake strike (no hitbox) that can chain into normals.
-- `S + O`: **Phantom Kick** — Low-hitting kick. 11 HP, 6f.
+- `C + O`: **Phantom Kick** — Low-hitting kick. 11 HP, 6f.
 - `P`: **Vanishing Arts** — Super. 28 HP, 4f, knockdown.
-- *Passives*: **Double Jump** (`W` in air) and **Air Dash** (double-tap `A`/`D` while airborne): a horizontal burst of 10 px/frame for 8 frames that pauses the jump arc. One of each per jump.
+- *Passives*: **Double Jump** (`Space` in air) and **Air Dash** (double-tap `A`/`D` while airborne): a horizontal burst of 10 px/frame for 8 frames that pauses the jump arc. One of each per jump.
 
 ### Golden Tactician (Archetype: Adaptive Stance Master)
 - `O`: **Golden Read** — Predicts the enemy's next attack (their last action). If the enemy performs that attack within 30 frames, the read succeeds (`"READ"`): Golden's next clean hit within 60 frames is a **counter-hit** (+50% hitstun) with **+25% damage**. The move itself is a long-active strike (18 HP).
 - `D + O`: **Gambit Strike** — Long-reach (110 px) tactical thrust. 14 HP, 11f, -10 on block.
 - `A + O`: **Tactical Step** — Evasive step with 4 invulnerable frames (6 in Evade stance).
-- `S + O`: **Tactician's Stance** — Cycles Rush → Guard → Evade:
+- `C + O`: **Tactician's Stance** — Cycles Rush → Guard → Evade:
   - **Rush Stance**: +8% damage on clean hits.
   - **Guard Stance**: half chip damage and 40% less guard drain when blocking.
   - **Evade Stance**: +10% walk speed and +2 invulnerable frames on backdash / Tactical Step.

@@ -43,6 +43,7 @@ class ProjectileState:
     reach: float = 24.0
     reflected: bool = False
     height: float = PROJECTILE_HEIGHT  # centre height above the floor (jump over it)
+    z: float = 0.0                     # depth lane the projectile flies in
 
     def copy(self):
         new = object.__new__(ProjectileState)
@@ -59,6 +60,9 @@ class FighterState:
     """Everything about one fighter's body right now."""
 
     x: float = 0.0                # position in pixels (0 = left wall)
+    z: float = 0.0                # depth on the 3D floor (+ into the screen)
+    signature_cooldown: int = 0   # frames until the Signature move is ready
+    depth_step_frames: int = 0    # frames the current depth step has been held
     health: float = 1.0           # 0.0 = dead, 1.0 = full
 
     # Timers (in frames, 0 = free)

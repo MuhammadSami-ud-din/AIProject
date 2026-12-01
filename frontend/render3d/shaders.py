@@ -92,49 +92,105 @@ in vec3 v_nrm;
 in vec3 v_col;
 in vec4 v_mat;
 out vec4 f_color;
+
+// Material encoding (14-float vertex layout is fixed): v_mat = (rough, metal, emissive, accent).
+// A negative metal value flags a special surface: -1 skin, -2 hair, -3 eye.
+const float PI = 3.14159265;
+
+float d_ggx(float ndh, float a) {
+    float a2 = a * a;
+    float d = ndh * ndh * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * d * d, 1e-5);
+}
+float v_smith(float ndv, float ndl, float a) {
+    float k = a * 0.5;
+    return 1.0 / max((ndv * (1.0 - k) + k) * (ndl * (1.0 - k) + k), 1e-4) * 0.25;
+}
+vec3 f_schlick(vec3 f0, float vdh) {
+    float t = clamp(1.0 - vdh, 0.0, 1.0);
+    float t2 = t * t;
+    return f0 + (vec3(1.0) - f0) * (t2 * t2 * t);
+}
+
 void main() {
     if (u_reflect > 0.5 && v_pos.y > 0.02) discard;
     vec3 N = normalize(v_nrm);
     vec3 V = normalize(u_cam_pos - v_pos);
-    float rough = v_mat.x;
-    float metal = v_mat.y;
-    vec3 albedo = v_col * mix(0.72, 1.0, smoothstep(0.0, 0.7, v_pos.y));
+    float flag = -min(v_mat.y, 0.0);
+    float is_skin = 1.0 - step(0.5, abs(flag - 1.0));
+    float is_hair = 1.0 - step(0.5, abs(flag - 2.0));
+    float is_eye = 1.0 - step(0.5, abs(flag - 3.0));
+    float metal = clamp(v_mat.y, 0.0, 1.0);
+    float rough = clamp(v_mat.x, 0.04, 1.0);
+    float a = rough * rough;
+
+    // cheap ambient occlusion: lower body + downward-facing surfaces are darker
+    float h_ao = mix(0.62, 1.0, smoothstep(0.0, 0.85, v_pos.y));
+    float n_ao = mix(0.72, 1.0, clamp(N.y * 0.5 + 0.65, 0.0, 1.0));
+    float ao = h_ao * n_ao;
+    vec3 albedo = v_col;
 
     float sh = shadow_at(v_pos, N);
-    float ndl = dot(N, u_key_dir);
-    // stylised two-tone ramp with a soft terminator
-    float hl = ndl * 0.5 + 0.5;
-    float ramp = smoothstep(0.44, 0.56, hl) * mix(0.25, 1.0, sh);
-    ramp = max(ramp, 0.0);
-    vec3 key = u_key_col * mix(0.1, 1.0, ramp);
-    float fndl = max(dot(N, u_fill_dir), 0.0);
-    vec3 fill = u_fill_col * (fndl * 0.8 + 0.2);
-    vec3 hemi = mix(u_ground, u_sky, N.y * 0.5 + 0.5) * 0.85;
-    vec3 diffuse = albedo * (key + fill + hemi + point_lights(v_pos, N)) * (1.0 - metal * 0.75);
-
-    // specular (Blinn-Phong, roughness driven) + fake environment for metals
-    vec3 H = normalize(u_key_dir + V);
-    float shin = mix(140.0, 10.0, rough);
-    float spec = pow(max(dot(N, H), 0.0), shin) * (1.0 - rough) * 2.2 * mix(0.3, 1.0, sh);
-    spec = smoothstep(0.08, 0.5, spec) * 1.4 + spec * 0.3;
-    vec3 spec_col = mix(vec3(0.6), albedo * 1.6, metal);
-    vec3 R = reflect(-V, N);
-    vec3 env = mix(u_ground * 1.3, u_sky * 1.6 + vec3(0.18), smoothstep(-0.3, 0.6, R.y));
-    vec3 specular = spec_col * spec * u_key_col * 0.6 + env * albedo * metal * 0.85;
-
-    // rim light (strong, coloured) - sells the 3D silhouette
+    float ndl_raw = dot(N, u_key_dir);
+    float ndl = clamp(ndl_raw, 0.0, 1.0);
     float ndv = clamp(dot(N, V), 0.0, 1.0);
-    float fres = pow(1.0 - ndv, 3.0);
-    float rim_mask = smoothstep(-0.25, 0.6, dot(N, u_rim_dir));
-    vec3 rim = u_rim_col * fres * rim_mask * (1.3 + u_rim_boost);
 
-    vec3 emissive = albedo * (v_mat.z + v_mat.w * u_glow) + u_glow_col * u_glow * fres * 0.8;
+    // stylised-but-soft key light: wide terminator, wrap for skin (subsurface)
+    float wrap = mix(0.18, 0.5, is_skin);
+    float wl = clamp((ndl_raw + wrap) / (1.0 + wrap), 0.0, 1.0);
+    float band = smoothstep(0.0, 0.55, wl);
+    float lit = mix(band, wl, 0.45) * mix(0.22, 1.0, sh);
+    vec3 key = u_key_col * lit;
+    // subsurface: warm red bleed in the terminator zone of skin
+    float sss = is_skin * clamp(1.0 - abs(ndl_raw) * 2.2, 0.0, 1.0) * mix(0.4, 1.0, sh);
+    key += u_key_col * vec3(0.55, 0.16, 0.08) * sss * 0.55;
+    float fndl = max(dot(N, u_fill_dir), 0.0);
+    vec3 fill = u_fill_col * (fndl * 0.75 + 0.25);
+    vec3 hemi = mix(u_ground, u_sky, N.y * 0.5 + 0.5) * 0.9 * ao;
+    vec3 diffuse = albedo * (key + fill + hemi + point_lights(v_pos, N) * ao) * (1.0 - metal * 0.85);
+
+    // GGX specular with Schlick fresnel
+    vec3 H = normalize(u_key_dir + V);
+    float ndh = clamp(dot(N, H), 0.0, 1.0);
+    float vdh = clamp(dot(V, H), 0.0, 1.0);
+    vec3 f0 = mix(vec3(0.04 + 0.02 * is_eye), albedo, metal);
+    vec3 F = f_schlick(f0, vdh);
+    float spec_d = d_ggx(ndh, a) * v_smith(ndv, ndl, a);
+    vec3 specular = F * min(spec_d, 40.0) * ndl * u_key_col * mix(0.15, 1.0, sh) * (1.0 - 0.75 * is_hair);
+    // hair: soft anisotropic-looking sheen band
+    float hband = pow(clamp(1.0 - abs(dot(N, H) - 0.72) * 3.0, 0.0, 1.0), 3.0);
+    specular += is_hair * hband * u_key_col * (albedo + vec3(0.04)) * 1.4 * mix(0.3, 1.0, sh);
+    // eyes: crisp catch-light
+    specular += is_eye * pow(ndh, 220.0) * u_key_col * 3.0;
+    // environment reflection (sky/ground gradient), stronger on metal
+    vec3 R = reflect(-V, N);
+    vec3 env = mix(u_ground * 1.2, u_sky * 1.7 + vec3(0.16), smoothstep(-0.35, 0.65, R.y));
+    env += u_key_col * 0.35 * pow(clamp(dot(R, u_key_dir), 0.0, 1.0), mix(4.0, 60.0, 1.0 - rough));
+    vec3 fe = f_schlick(f0, ndv);
+    float env_amt = mix(0.18, 1.0, metal) * (1.0 - rough * 0.65) * (1.0 - 0.8 * is_hair);
+    specular += env * fe * env_amt * ao;
+    // cloth sheen at grazing angles for rough non-metals
+    float cloth = smoothstep(0.75, 0.9, rough) * (1.0 - metal) * (1.0 - is_skin);
+    float edge = clamp(1.0 - ndv, 0.0, 1.0);
+    diffuse += albedo * cloth * edge * edge * (u_sky + u_key_col * 0.3) * 0.5;
+
+    // rim lights (strong, coloured) - sell the 3D silhouette
+    float fres = edge * edge * edge;
+    float rim_mask = smoothstep(-0.25, 0.6, dot(N, u_rim_dir));
+    float lum = dot(albedo, vec3(0.3, 0.55, 0.15));
+    float rim_k = mix(0.4, 1.0, clamp(lum * 5.0, 0.0, 1.0));   // dark cloth catches less rim light
+    vec3 rim = u_rim_col * fres * rim_mask * (1.45 + u_rim_boost) * mix(1.0, 1.25, metal) * (1.0 - 0.65 * is_hair)
+               * rim_k;
+    float back = smoothstep(0.0, 0.7, dot(N, -u_key_dir)) * fres;
+    rim += u_key_col * back * 0.35 * (1.0 - is_eye) * (1.0 - 0.7 * is_hair);
+
+    vec3 emissive = albedo * (v_mat.z * 1.25 + v_mat.w * u_glow) + u_glow_col * u_glow * fres * 0.9;
     vec3 col = (diffuse + specular) * (1.0 - u_dim * 0.7) + rim + emissive;
     col = mix(col, u_flash_col * 2.4, u_flash);
     float dist = length(u_cam_pos - v_pos);
     float fog = clamp((dist - u_fog.x) / max(u_fog.y - u_fog.x, 1e-3), 0.0, 1.0) * 0.6;
     col = mix(col, u_fog_col, fog);
-    f_color = vec4(col, 1.0);
+    f_color = vec4(max(col, vec3(0.0)), 1.0);
 }
 """
 
@@ -198,6 +254,7 @@ uniform vec3 u_floor_emit;
 uniform float u_gloss;
 uniform float u_time;
 uniform float u_wall;      // arena half width (m)
+uniform float u_depth;     // arena half depth (m): edge of the 3D floor
 uniform vec2 u_blob[2];    // contact shadow centres (x, z)
 uniform vec2 u_blob_r;     // contact radii (scaled by height)
 in vec3 v_pos;
@@ -297,6 +354,17 @@ void main() {
     // beyond the walls the floor darkens slightly (ring-out area)
     float outside = smoothstep(u_wall, u_wall + 0.5, abs(v_pos.x));
     col *= 1.0 - outside * 0.25;
+    // the 3D fighting floor: soft glowing border lines at the depth edges
+    if (u_depth > 0.0) {
+        float inside_x = 1.0 - smoothstep(u_wall - 0.05, u_wall + 0.25, abs(v_pos.x));
+        float edge = abs(abs(v_pos.z) - u_depth);
+        float border = (1.0 - smoothstep(0.0, 0.035, edge)) * inside_x;
+        float halo = (1.0 - smoothstep(0.0, 0.28, edge)) * inside_x;
+        col = mix(col, u_floor_line * 1.4 + vec3(0.06), border * 0.75);
+        col += u_key_col * halo * 0.035;
+        float beyond = smoothstep(u_depth, u_depth + 0.6, abs(v_pos.z));
+        col *= 1.0 - beyond * 0.18;
+    }
 
     float dist = length(u_cam_pos - v_pos);
     float fog = clamp((dist - u_fog.x) / max(u_fog.y - u_fog.x, 1e-3), 0.0, 1.0);

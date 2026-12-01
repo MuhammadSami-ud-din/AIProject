@@ -29,6 +29,10 @@ from backend.engine.combat import (
     start_attack,
 )
 from backend.engine.constants import (
+    ATTACK_HOMING,
+    PROJECTILE_DEPTH_HALF,
+    SIGNATURE_COOLDOWN_FRAMES,
+    SIGNATURE_START_COOLDOWN,
     ARENA_EDGE_MARGIN,
     ARENA_WIDTH,
     BURST_METER_COST,
@@ -104,6 +108,8 @@ from backend.engine.moves import HitLevel, MoveData, get_move
 from backend.engine.physics import (
     apply_air_control,
     apply_dash_motion,
+    apply_depth_movement,
+    track_toward,
     apply_jump,
     apply_movement,
     apply_pushback,
@@ -156,6 +162,7 @@ _FRAME_TIMERS = (
     "parry_lockout",
     "throw_invuln_frames",
     "knockdown_frames",
+    "signature_cooldown",
 )
 
 
@@ -207,6 +214,8 @@ def step(state: FightState, action1: Action, action2: Action) -> FightState:
     _movement_phase(new, action1, action2, stats1, stats2)
     _start_action_and_first_frame(f1, action1, new, 1, f2, stats1)
     _start_action_and_first_frame(f2, action2, new, 2, f1, stats2)
+    _apply_lunge(f1, f2)
+    _apply_lunge(f2, f1)
     _track_block_input(f1, action1)
     _track_block_input(f2, action2)
 
@@ -470,12 +479,13 @@ def _movement_speed(fighter: FighterState, stats) -> float:
 
 
 def _move_fighter(state: FightState, fighter: FighterState, enemy_x: float,
-                  action: Action, speed: float) -> None:
-    """Jump, walk / dash, air control and dash travel for one fighter."""
+                  action: Action, speed: float, enemy_z: float = 0.0) -> None:
+    """Jump, walk / dash, depth steps, air control and dash travel for one fighter."""
     apply_jump(fighter, action, enemy_x=enemy_x)
     if action in BLOCK_ACTIONS and not fighter.in_air:
         stop_dash(fighter)
     apply_movement(fighter, action, speed, ARENA_WIDTH, enemy_x=enemy_x)
+    apply_depth_movement(fighter, action, speed, ARENA_WIDTH, enemy_x, enemy_z)
     air_mult = (RUMBLE_AIR_SPEED_MULT if (state.rules.is_rumble or state.rules.enable_shield_wall)
                 else AIR_CONTROL_SPEED_MULT)
     apply_air_control(fighter, action, speed, air_mult, ARENA_WIDTH, enemy_x=enemy_x)
@@ -488,8 +498,9 @@ def _movement_phase(state: FightState, action1: Action, action2: Action, stats1,
     spd2 = _movement_speed(f2, stats2)
     # Both fighters read the enemy position from the start of this phase.
     x1, x2 = f1.x, f2.x
-    _move_fighter(state, f1, x2, action1, spd1)
-    _move_fighter(state, f2, x1, action2, spd2)
+    z1, z2 = f1.z, f2.z
+    _move_fighter(state, f1, x2, action1, spd1, z2)
+    _move_fighter(state, f2, x1, action2, spd2, z1)
 
     if state.rules.is_rumble:
         apply_rumble_wall_collisions(f1, f2, state.walls, state.arena_objects)
@@ -523,8 +534,15 @@ def _handle_action_start(fighter: FighterState, action: Action, state: FightStat
     # Shooting is limited: cooldown, one shot in flight, shots per round.
     if move.is_projectile and not can_fire_projectile(fighter, state.projectiles, p_id):
         return False
+    if action == Action.SIGNATURE and fighter.signature_cooldown > 0:
+        return False
     if not start_attack(fighter, move):
         return False
+    if action == Action.SIGNATURE:
+        fighter.signature_cooldown = SIGNATURE_COOLDOWN_FRAMES
+    if action != Action.BACKDASH:
+        # Attacks lean into the opponent's depth a little (a full sidestep still dodges).
+        track_toward(fighter, enemy.z, ATTACK_HOMING)
 
     if action == Action.BACKDASH:
         start_backdash(fighter, _movement_speed(fighter, stats), enemy.x)
@@ -555,7 +573,22 @@ def _shadow_step(fighter: FighterState, enemy: FighterState) -> None:
     else:
         target = fighter.x + direction * SHADOW_STEP_FAR_DISTANCE  # bounded step
     fighter.x = max(ARENA_EDGE_MARGIN, min(ARENA_WIDTH - ARENA_EDGE_MARGIN, target))
+    fighter.z = enemy.z
     fighter.invulnerable_frames = max(fighter.invulnerable_frames, SHADOW_STEP_INVULN)
+
+
+def _apply_lunge(fighter: FighterState, enemy: FighterState) -> None:
+    """Travelling moves (e.g. Crimson's Inferno Dragon Rush) surge forward and track in depth."""
+    if fighter.attack_phase not in ("startup", "active") or fighter.has_hit:
+        return
+    move = get_move(fighter.character_name, fighter.current_action)
+    if move is None or move.lunge <= 0.0:
+        return
+    direction = 1.0 if enemy.x >= fighter.x else -1.0
+    gap = abs(enemy.x - fighter.x)
+    step_x = min(move.lunge, max(0.0, gap - 30.0))
+    fighter.x = max(0.0, min(float(ARENA_WIDTH), fighter.x + direction * step_x))
+    track_toward(fighter, enemy.z, move.lunge * 0.5)
 
 
 def _track_block_input(fighter: FighterState, action: Action) -> None:
@@ -605,6 +638,7 @@ def _spawn_projectile(fighter: FighterState, move: MoveData | None, state: Fight
     state.projectiles.append(ProjectileState(
         x=fighter.x + direction * PROJECTILE_SPAWN_OFFSET,
         y=0.0,
+        z=fighter.z,
         vx=direction * move.projectile_speed,
         owner=p_id,
         lifetime=move.projectile_lifetime,
@@ -629,7 +663,8 @@ def _projectile_reflected(p: ProjectileState, target: FighterState) -> bool:
     if (target.character_name == "Steel"
             and target.current_action == Action.SPECIAL_BACK
             and target.attack_phase in ("startup", "active")
-            and abs(p.x - target.x) <= REFLECTOR_RADIUS):
+            and abs(p.x - target.x) <= REFLECTOR_RADIUS
+            and abs(p.z - target.z) <= REFLECTOR_RADIUS):
         p.vx = -p.vx
         p.owner = 3 - p.owner
         p.reflected = True
@@ -642,6 +677,8 @@ def _projectile_touches(p: ProjectileState, target: FighterState) -> bool:
     if target.invulnerable_frames > 0 or target.is_knocked_down:
         return False
     if abs(p.x - target.x) > p.reach:
+        return False
+    if abs(p.z - target.z) > PROJECTILE_DEPTH_HALF:
         return False
     vertical = (p.height - PROJECTILE_HALF_HEIGHT, p.height + PROJECTILE_HALF_HEIGHT)
     return ranges_overlap(vertical, hurtbox_range(target))
@@ -785,7 +822,8 @@ def _apply_hit_effect(attacker: FighterState, defender: FighterState,
         _grab(defender, move)
     elif is_guarding(defender, defender_action, move.hit_level):
         _apply_guarded_hit(attacker, defender, move.health_damage, move.blockstun,
-                           GUARD_DRAIN_PER_BLOCK, move.pushback_block, move.pushback_hit,
+                           GUARD_DRAIN_PER_BLOCK * move.guard_drain_mult,
+                           move.pushback_block, move.pushback_hit,
                            defender_stats)
         _gain_meter(attacker, move.meter_gain_block)
     else:
@@ -1112,6 +1150,9 @@ _ROUND_RESET_VALUES = {
     "shots_fired": 0,
     "last_action": Action.IDLE,
     "no_hit_timer": 0,
+    "z": 0.0,
+    "depth_step_frames": 0,
+    "signature_cooldown": SIGNATURE_START_COOLDOWN,
 }
 
 
@@ -1147,6 +1188,7 @@ def make_initial_state(character1: str = "Golden",
     f2 = FighterState(x=ARENA_WIDTH * 0.75, character_name=character2, level=p2_level, regen_enabled=p2_regen)
     _apply_stat_overrides(f1, p1_stats)
     _apply_stat_overrides(f2, p2_stats)
+    f1.signature_cooldown = f2.signature_cooldown = SIGNATURE_START_COOLDOWN
 
     state = FightState(fighter1=f1, fighter2=f2, rules=mode_rules, match_seed=seed)
 

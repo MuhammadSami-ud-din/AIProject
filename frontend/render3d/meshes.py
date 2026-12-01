@@ -132,27 +132,41 @@ def torus(major: float, minor: float, segs: int = 20, sides: int = 8):
 
 @lru_cache(maxsize=None)
 def rounded_box(sx: float, sy: float, sz: float, radius: float, n: int = 4):
-    """Box centred at origin with full extents (sx, sy, sz) and rounded edges."""
+    """Box centred at origin with full extents (sx, sy, sz) and rounded edges.
+
+    Grid lines are placed only where the surface curves (the bevels), so the
+    flat middle of each face costs one quad and the edges stay smooth.
+    ``n`` controls bevel smoothness: (n + 1) // 2 segments per rounded edge.
+    """
     radius = min(radius, sx / 2 - 1e-4, sy / 2 - 1e-4, sz / 2 - 1e-4)
     radius = max(radius, 1e-4)
-    inner = np.array((sx / 2 - radius, sy / 2 - radius, sz / 2 - radius))
+    half = np.array((sx / 2, sy / 2, sz / 2))
+    inner = half - radius
+    nb = max(1, (int(n) + 1) // 2)
+
+    def axis_points(k):
+        h, i = half[k], inner[k]
+        ts = [math.sin(0.5 * math.pi * j / nb) for j in range(nb + 1)]   # 0..1, denser near the face
+        lo = [-i - radius * (1.0 - t) for t in ts]                          # -h .. -i
+        pts = lo + [-v for v in reversed(lo)]                                # .. +i .. +h
+        out = []
+        for v in pts:
+            if not out or abs(v - out[-1]) > 1e-7:
+                out.append(v)
+        return np.asarray(out) / max(h, 1e-9)                                # normalised to [-1, 1]
+
     pos, nrm = [], []
-    g = np.linspace(-1.0, 1.0, 2 * n + 1)
     faces = [
         (0, 1, 2, 1.0), (0, 1, 2, -1.0),
         (1, 2, 0, 1.0), (1, 2, 0, -1.0),
         (2, 0, 1, 1.0), (2, 0, 1, -1.0),
     ]
-    half = np.array((sx / 2, sy / 2, sz / 2))
     for (a, b, c, sgn) in faces:
-        grid = np.zeros((len(g), len(g), 3))
-        for i, u in enumerate(g):
-            for j, v in enumerate(g):
-                p = np.zeros(3)
-                p[c] = sgn * half[c]
-                p[a] = u * half[a]
-                p[b] = v * half[b]
-                grid[i, j] = p
+        ga, gb = axis_points(a), axis_points(b)
+        grid = np.zeros((len(ga), len(gb), 3))
+        grid[:, :, c] = sgn * half[c]
+        grid[:, :, a] = ga[:, None] * half[a]
+        grid[:, :, b] = gb[None, :] * half[b]
         # project onto rounded surface
         q = np.clip(grid, -inner, inner)
         d = grid - q
@@ -160,11 +174,10 @@ def rounded_box(sx: float, sy: float, sz: float, radius: float, n: int = 4):
         ln[ln < 1e-9] = 1e-9
         nn = d / ln
         pp = q + nn * radius
-        for i in range(len(g) - 1):
-            for j in range(len(g) - 1):
+        for i in range(len(ga) - 1):
+            for j in range(len(gb) - 1):
                 quad = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
                 tri = [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
-                # orient outward
                 p0, p1, p2 = pp[quad[0]], pp[quad[1]], pp[quad[2]]
                 face_n = np.cross(p1 - p0, p2 - p0)
                 if np.dot(face_n, nn[quad[0]] + nn[quad[2]]) < 0:

@@ -10,6 +10,7 @@ import pygame
 from backend.ai.actions import Action
 from backend.ai.adapter import observation_for
 from backend.engine.constants import ARENA_WIDTH, FPS
+from backend.engine.moves import get_move
 from backend.engine.step import make_initial_state, new_round, step
 from backend.data.progression import (
     check_match_missions,
@@ -194,6 +195,13 @@ def _run_fight(surface, clock, agent1, agent2, human_player, speed_mult, arena_n
     human1 = human_player in (1, "both")
     human2 = human_player in (2, "both")
     hud_human = 1 if human_player == 1 else (2 if human_player == 2 else (0 if local_versus else None))
+    # 3D floor behaviour (line-up, sidesteps, signature moves) for AI players.
+    from backend.ai.depth import make_depth_steer
+    for _pid, _ag in ((1, agent1), (2, agent2)):
+        try:
+            _ag._depth_steer = make_depth_steer(_ag, _pid, seed=_pid)
+        except Exception:
+            pass
 
     if p1_regen is None:
         p1_regen = (human_player == 1)
@@ -523,6 +531,17 @@ def _sim_step(state, agent1, agent2, human1, human2, local_versus, ih1, ih2,
         action1, _ = agent1.decide(obs1)
         action2, _ = agent2.decide(obs2)
 
+    # AI players: play the 3D floor (line up, sidestep, signature moves).
+    ai1 = not (local_versus or human1)
+    ai2 = not (local_versus or human2) and not (training_mode and dummy_mode in (0, 1, 2))
+    for is_ai, ag, pid in ((ai1, agent1, 1), (ai2, agent2, 2)):
+        steer = getattr(ag, "_depth_steer", None) if is_ai else None
+        if steer is not None:
+            if pid == 1:
+                action1 = steer.adjust(action1, state)
+            else:
+                action2 = steer.adjust(action2, state)
+
     if action1 in (Action.BLOCK, Action.BLOCK_LOW):
         stats["blocks_p1"] += 1
     if action2 in (Action.BLOCK, Action.BLOCK_LOW):
@@ -548,6 +567,17 @@ def _sim_step(state, agent1, agent2, human1, human2, local_versus, ih1, ih2,
                     stats["specials_p1"] += 1
             elif act == Action.SUPER:
                 _audio("play_super", pan, fallback="super")
+            elif act == Action.SIGNATURE:
+                _audio("play_super", pan, fallback="super")
+                _audio("play_special", pan, fallback="special")
+                sig = get_move(f.character_name, Action.SIGNATURE)
+                if sig is not None:
+                    if r3d is not None:
+                        sx, sy = r3d.world_to_screen(f.x, 2.5, getattr(f, "z", 0.0))
+                    else:
+                        sx, sy = ARENA_OFFSET_X + int(f.x), floor_y - 140
+                    popups.append({"text": sig.name.upper() + "!", "x": sx, "y": sy,
+                                   "color": (255, 215, 90), "lifetime": 45, "max_lifetime": 45})
             elif act == Action.THROW:
                 _audio("play_throw", pan, fallback="throw")
                 if is_p1:
@@ -606,8 +636,8 @@ def _sim_step(state, agent1, agent2, human1, human2, local_versus, ih1, ih2,
         spark_kind = "block" if is_blocked else ("counter" if is_counter else "hit")
         spark_col = SPARK_BLOCK if is_blocked else (SPARK_COUNTER if is_counter else SPARK_HIT)
         if r3d is not None:
-            hit_x, hit_y = r3d.world_to_screen(victim.x, 1.25)
-            pop_x, pop_y = r3d.world_to_screen(victim.x, 2.05)
+            hit_x, hit_y = r3d.world_to_screen(victim.x, 1.25, getattr(victim, "z", 0.0))
+            pop_x, pop_y = r3d.world_to_screen(victim.x, 2.05, getattr(victim, "z", 0.0))
         else:
             hit_x, hit_y = ARENA_OFFSET_X + int(victim.x), floor_y - 62
             pop_x, pop_y = hit_x, floor_y - 110
@@ -681,7 +711,7 @@ def _sim_step(state, agent1, agent2, human1, human2, local_versus, ih1, ih2,
         effect = getattr(f, "last_hit_effect", "none")
         if effect not in ("none", "hit", "block", None):
             if r3d is not None:
-                px, py = r3d.world_to_screen(f.x, 2.25)
+                px, py = r3d.world_to_screen(f.x, 2.25, getattr(f, "z", 0.0))
             else:
                 px, py = ARENA_OFFSET_X + int(f.x), floor_y - 115
             popups.append({
@@ -826,22 +856,19 @@ def _draw_scene_2d(surface, viewport, state, arena_bg, font_medium, font_small, 
     facing1 = (f1.x < f2.x)
     facing2 = (f2.x < f1.x)
 
-    draw_fighter(
-        viewport, f1, facing1,
-        arena_offset_x=ARENA_OFFSET_X + shake_x,
-        ground_y=floor_y + shake_y,
-        player_num=1,
-        is_mirror=False,
-        is_human=(human_player == 1)
-    )
-    draw_fighter(
-        viewport, f2, facing2,
-        arena_offset_x=ARENA_OFFSET_X + shake_x,
-        ground_y=floor_y + shake_y,
-        player_num=2,
-        is_mirror=is_mirror,
-        is_human=(human_player == 2)
-    )
+    # 2D fallback for the 3D floor: deeper fighters stand a little higher
+    # on screen and are drawn first (behind the nearer one).
+    order = sorted(((f1, facing1, 1, False), (f2, facing2, 2, is_mirror)),
+                   key=lambda item: -getattr(item[0], "z", 0.0))
+    for f, facing, num, mirror in order:
+        draw_fighter(
+            viewport, f, facing,
+            arena_offset_x=ARENA_OFFSET_X + shake_x,
+            ground_y=floor_y + shake_y - int(getattr(f, "z", 0.0) * 0.15),
+            player_num=num,
+            is_mirror=mirror,
+            is_human=(human_player == num)
+        )
 
     # 6. Projectiles
     for p in state.projectiles:
@@ -908,8 +935,8 @@ def _draw_overlays_and_hud(surface, state, font_medium, font_small, human_player
 
         for f, num in ((f1, 1), (f2, 2)):
             if r3d is not None:
-                bx, by = r3d.world_to_screen(f.x, 0.0)
-                tx, ty = r3d.world_to_screen(f.x, 1.8)
+                bx, by = r3d.world_to_screen(f.x, 0.0, getattr(f, "z", 0.0))
+                tx, ty = r3d.world_to_screen(f.x, 1.8, getattr(f, "z", 0.0))
                 fx, fy = int(bx), int(ty)
             else:
                 fx = ARENA_OFFSET_X + int(f.x)

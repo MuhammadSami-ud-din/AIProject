@@ -2,6 +2,7 @@
 
 from backend.ai.actions import Action
 from backend.engine.constants import (
+    DEPTH_HIT_TOLERANCE,
     AIR_HURTBOX_HEIGHT,
     CROUCH_HURTBOX_HEIGHT,
     FURY_SUPER_COST,
@@ -274,6 +275,10 @@ def check_hit(attacker: FighterState, defender: FighterState, move: MoveData) ->
     # Horizontal reach (accounting for defender's physical hurtbox radius)
     distance = abs(attacker.x - defender.x)
     if distance > (move.reach + pushbox_half_width(defender)):
+        return False
+
+    # Depth (3D floor): the defender must be close to the attacker's line
+    if abs(attacker.z - defender.z) > DEPTH_HIT_TOLERANCE + move.depth_reach:
         return False
 
     # Vertical: the hitbox must overlap the defender's hurtbox
