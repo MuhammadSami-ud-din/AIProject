@@ -88,7 +88,12 @@ def test_ai_places_build_cover_when_low_health():
     state.fighter1.build_charges = 3
 
     obs = observation_for(state, 1)
-    action = evaluate_rumble_macro(obs, personality_name="Steel", difficulty="HELL")
+
+    class _AlwaysLow:  # deterministic: every probabilistic "should I?" check passes
+        def random(self):
+            return 0.0
+
+    action = evaluate_rumble_macro(obs, personality_name="Steel", difficulty="HELL", rng=_AlwaysLow())
     assert action == Action.BUILD
 
 

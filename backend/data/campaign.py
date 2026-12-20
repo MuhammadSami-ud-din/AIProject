@@ -174,10 +174,11 @@ def get_battle_dialogue(battle: Dict[str, Any], warrior_name: str) -> List[Dict[
     """Build a structured visual-novel / comic face-off script for a campaign battle.
 
     Returns an ordered list of steps:
-      1. Scene Narration (stage-setting lore banner)
-      2. Challenger Opening Line (left character speech bubble)
-      3. Opponent Challenge Quote (right character speech bubble)
-      4. Challenger Battle Retort (left character speech bubble)
+      1-2. Scene Narration beats (one per opening story paragraph)
+      3.   Challenger Opening Line (left speaker)
+      4.   Opponent Challenge Quote (right speaker)
+      5.   Challenger Battle Retort (left speaker)
+      6.   Versus reveal (type "versus", no text) right before the fight
     """
     paras = format_story_paragraphs(battle, warrior_name)
     opponent = battle.get("opponent", "Crimson")
@@ -201,37 +202,34 @@ def get_battle_dialogue(battle: Dict[str, Any], warrior_name: str) -> List[Dict[
         paras[-1] if len(paras) > 2 else "Enough talk—let our fists decide!",
     ).format(warrior=warrior_name, opponent=opponent)
 
-    return [
+    narration_beats = paras[:2] if paras else [scene_narration]
+    steps: List[Dict[str, str]] = [
         {
             "type": "narration",
             "speaker": "SCENE NARRATION",
             "side": "center",
             "pose_left": "idle",
             "pose_right": "idle",
-            "text": scene_narration,
-        },
-        {
-            "type": "dialogue",
-            "speaker": warrior_name.upper(),
-            "side": "left",
-            "pose_left": "idle",
-            "pose_right": "idle",
-            "text": challenger_line,
-        },
-        {
-            "type": "dialogue",
-            "speaker": opponent.upper(),
-            "side": "right",
-            "pose_left": "idle",
-            "pose_right": "idle",
-            "text": opponent_quote,
-        },
-        {
-            "type": "dialogue",
-            "speaker": warrior_name.upper(),
-            "side": "left",
-            "pose_left": "idle",
-            "pose_right": "idle",
-            "text": challenger_reply,
-        },
+            "text": beat,
+        }
+        for beat in narration_beats
     ]
+    for side, text in (("left", challenger_line), ("right", opponent_quote), ("left", challenger_reply)):
+        steps.append({
+            "type": "dialogue",
+            "speaker": (warrior_name if side == "left" else opponent).upper(),
+            "side": side,
+            "pose_left": "idle",
+            "pose_right": "idle",
+            "text": text,
+        })
+    # Final beat: the versus reveal right before the fight starts.
+    steps.append({
+        "type": "versus",
+        "speaker": "VERSUS",
+        "side": "center",
+        "pose_left": "idle",
+        "pose_right": "idle",
+        "text": "",
+    })
+    return steps

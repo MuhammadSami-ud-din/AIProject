@@ -447,6 +447,8 @@ def render_story_faceoff_frame(
     full_text = step.get("text", "")
     typed_text = full_text[:char_index]
     is_done_typing = (char_index >= len(full_text))
+    if step.get("type") == "versus":
+        typed_text = f"{warrior_name.upper()}  VS  {opp.upper()}  -  press SPACE to fight!"
 
     # 4. Split Face-Off Fighters (Left Challenger vs Right Opponent)
     floor_y = 514
@@ -530,11 +532,39 @@ def story_screen(
 
     step_index = 0
     char_index = 0
-    typewriter_speed = 3
+    typewriter_speed = 2
     frame_counter = 0
 
+    # Cinematic 3D cut-scene when the 3D renderer is available (2D comic layout otherwise).
+    cine = None
+    try:
+        from frontend import fight_screen as _fs
+        settings = None
+        try:
+            from frontend.main import load_settings
+            settings = load_settings()
+        except Exception:
+            pass
+        if _fs._resolve_renderer_mode(None, settings) == "3d":
+            r3d = _fs._get_renderer3d()
+            if r3d is not None:
+                from frontend.story_cinematic import StoryCinematic
+                cine = StoryCinematic(r3d, battle, warrior_name, arena_name)
+    except Exception as exc:
+        print(f"[Arena-AI] story cut-scene using 2D layout: {type(exc).__name__}: {exc}")
+        cine = None
+    try:
+        return _story_loop(surface, clock, battle, warrior_name, dialogue_steps, bg, cine,
+                           step_index, char_index, typewriter_speed, frame_counter)
+    finally:
+        if cine is not None:
+            cine.release()
+
+
+def _story_loop(surface, clock, battle, warrior_name, dialogue_steps, bg, cine,
+                step_index, char_index, typewriter_speed, frame_counter) -> bool:
     while True:
-        clock.tick(60)
+        dt = min(0.05, clock.tick(60) / 1000.0) or (1.0 / 60.0)
         frame_counter += 1
 
         cur_text = dialogue_steps[step_index]["text"] if step_index < len(dialogue_steps) else ""
@@ -574,16 +604,29 @@ def story_screen(
             if char_index < len(cur_text) and frame_counter % 6 == 0:
                 audio.play_sfx("menu_hover")
 
-        render_story_faceoff_frame(
-            surface,
-            bg,
-            battle,
-            warrior_name,
-            dialogue_steps,
-            step_index,
-            char_index,
-            frame_counter,
-        )
+        drawn = False
+        if cine is not None:
+            try:
+                cine.render(surface, dialogue_steps, step_index, char_index, dt, frame_counter)
+                drawn = True
+            except Exception as exc:  # GL trouble: finish the scene in 2D
+                print(f"[Arena-AI] story cut-scene fell back to 2D: {type(exc).__name__}: {exc}")
+                try:
+                    cine.release()
+                except Exception:
+                    pass
+                cine = None
+        if not drawn:
+            render_story_faceoff_frame(
+                surface,
+                bg,
+                battle,
+                warrior_name,
+                dialogue_steps,
+                step_index,
+                char_index,
+                frame_counter,
+            )
 
         pygame.display.flip()
 

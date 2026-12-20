@@ -408,13 +408,16 @@ def test_tutorial_and_story_screens_headless():
     assert b2["title"] == "The Obsidian Bastion"
     assert b2["opponent"] == "Steel"
     steps = get_battle_dialogue(b2, "Crimson")
-    assert len(steps) == 4
+    # 2 narration beats, 3 lines of dialogue, then the versus reveal
+    assert len(steps) == 6
     assert steps[0]["type"] == "narration" and steps[0]["side"] == "center"
-    assert steps[1]["type"] == "dialogue" and steps[1]["side"] == "left" and steps[1]["speaker"] == "CRIMSON"
-    assert steps[2]["type"] == "dialogue" and steps[2]["side"] == "right" and steps[2]["speaker"] == "STEEL"
-    assert steps[3]["type"] == "dialogue" and steps[3]["side"] == "left" and steps[3]["speaker"] == "CRIMSON"
+    assert steps[1]["type"] == "narration" and steps[1]["side"] == "center"
+    assert steps[2]["type"] == "dialogue" and steps[2]["side"] == "left" and steps[2]["speaker"] == "CRIMSON"
+    assert steps[3]["type"] == "dialogue" and steps[3]["side"] == "right" and steps[3]["speaker"] == "STEEL"
+    assert steps[4]["type"] == "dialogue" and steps[4]["side"] == "left" and steps[4]["speaker"] == "CRIMSON"
+    assert steps[5]["type"] == "versus" and steps[5]["text"] == ""
 
-    # Simulate stepping through all 4 steps via SPACE / ENTER (2 presses per step: complete typewriter + advance)
+    # Simulate stepping through every step via SPACE / ENTER (2 presses per step: complete typewriter + advance)
     pygame.event.clear()
     for idx in range(len(steps)):
         key = pygame.K_SPACE if idx % 2 == 0 else pygame.K_RETURN
