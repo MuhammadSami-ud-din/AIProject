@@ -75,6 +75,19 @@ def compute_elo_update(
 # ======================================================================
 # Model registry
 # ======================================================================
+def clean_version_tag(tag) -> str:
+    """Short version name ("v013") from a tag that may be a full Windows/POSIX path."""
+    t = str(tag or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if t.endswith(".pt"):
+        t = t[:-3]
+    return t or "v000"
+
+
+def _clean_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    row["version_tag"] = clean_version_tag(row.get("version_tag"))
+    return row
+
+
 class ModelRegistry:
     """SQLite-backed registry for tracking model versions, promotions, and rollbacks."""
 
@@ -123,6 +136,7 @@ class ModelRegistry:
         style_metrics: Dict[str, float],
         meta: Optional[Dict[str, Any]] = None,
     ) -> int:
+        version_tag = clean_version_tag(version_tag)
         conn = self._connect()
         with conn:
             cur = conn.execute(
@@ -160,7 +174,7 @@ class ModelRegistry:
         )
         row = cur.fetchone()
         conn.close()
-        return dict(row) if row else None
+        return _clean_row(dict(row)) if row else None
 
     def set_live_status(self, personality: str, model_id: int) -> None:
         conn = self._connect()
@@ -181,7 +195,7 @@ class ModelRegistry:
             )
         else:
             cur = conn.execute("SELECT * FROM models ORDER BY id DESC")
-        rows = [dict(r) for r in cur.fetchall()]
+        rows = [_clean_row(dict(r)) for r in cur.fetchall()]
         conn.close()
         return rows
 

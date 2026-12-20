@@ -33,7 +33,7 @@ def mock_surface_clock():
 
 
 def test_results_screen_human_win_rematch(mock_surface_clock):
-    """Human win produces 'YOU WIN', and pressing 'r' returns 'rematch'."""
+    """Human win produces 'YOU WON', and pressing 'r' returns 'rematch'."""
     surface, clock = mock_surface_clock
 
     stats = {
@@ -75,7 +75,7 @@ def test_results_screen_human_win_rematch(mock_surface_clock):
 
 
 def test_results_screen_human_loss_char_select(mock_surface_clock):
-    """Human loss produces 'YOU LOSE', and pressing 'c' returns 'character_select'."""
+    """Human loss produces 'YOU LOST', and pressing 'c' returns 'character_select'."""
     surface, clock = mock_surface_clock
 
     stats = {

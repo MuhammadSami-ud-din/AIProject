@@ -629,19 +629,23 @@ def _rules_from_settings(settings, base_rules=None):
 CAMPAIGN_RESULT_LABELS = ("Retry Battle", "Campaign Map", "Main Menu")
 
 
-def _record_campaign_win(player_id, b_id, battle, stats) -> None:
+def _record_campaign_win(player_id, b_id, battle, stats) -> int:
+    """Save the campaign result; returns the first-clear bonus coins granted (0 on a replay)."""
     camp_before = results_db.get_campaign_progress(player_id)
     already_cleared = b_id in set(camp_before.get("completed_battles", []))
     p1_rounds = stats.get("rounds_p1", 2)
     p2_rounds = stats.get("rounds_p2", 0)
     stars = 3 if p2_rounds == 0 else (2 if p1_rounds > p2_rounds else 1)
     results_db.save_campaign_battle_result(player_id, b_id, stars)
+    bonus = 0
     if not already_cleared:
-        results_db.add_coins(player_id, battle.get("reward_coins", 60))
+        bonus = int(battle.get("reward_coins", 60))
+        results_db.add_coins(player_id, bonus)
     if b_id == 1:
         results_db.unlock_trophy(player_id, "campaign_start")
     elif b_id == 8:
         results_db.unlock_trophy(player_id, "campaign_champ")
+    return bonus
 
 
 def _campaign_flow(surface, clock, settings, player_id):
@@ -678,7 +682,8 @@ def _campaign_flow(surface, clock, settings, player_id):
             continue  # quit mid-fight: back to the map
 
         if stats.get("winner_side") == 1:
-            _record_campaign_win(player_id, b_id, battle, stats)
+            # shown on the result screen as part of the gold earned (already granted)
+            stats["bonus_coins"] = _record_campaign_win(player_id, b_id, battle, stats)
         action = results_screen(surface, clock, stats, button_labels=CAMPAIGN_RESULT_LABELS)
         if action == "rematch":
             retry_battle = b_id
@@ -691,7 +696,11 @@ def _tutorial_flow(surface, clock):
     """Run the interactive Tutorial Room."""
     warrior = _pick_fighter(surface, clock, is_p2=False)
     if warrior:
-        run_tutorial(surface, clock, warrior)
+        try:
+            settings = load_settings()
+        except Exception:
+            settings = None
+        run_tutorial(surface, clock, warrior, settings=settings)
 
 
 def _upgrades_flow(surface, clock, player_id, fighter=None):

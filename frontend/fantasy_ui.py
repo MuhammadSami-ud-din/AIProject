@@ -260,10 +260,10 @@ def _draw_economy(surface: pygame.Surface, player_id: Optional[int]) -> None:
     pygame.draw.rect(surface, (16, 18, 30), cap, border_radius=15)
     pygame.draw.rect(surface, PANEL_BORDER, cap, width=1, border_radius=15)
     ccx, ccy = cap.x + 16, cap.centery
-    pygame.draw.circle(surface, GOLD_DEEP, (ccx, ccy), 9)
-    pygame.draw.circle(surface, GOLD_TEXT, (ccx, ccy), 7)
-    pygame.draw.circle(surface, GOLD_BRIGHT, (ccx - 2, ccy - 2), 2)
-    surface.blit(coin_surf, (ccx + 14, ccy - coin_surf.get_height() // 2))
+    from frontend.rewards_ui import get_coin
+    coin_icon = get_coin(24)
+    surface.blit(coin_icon, coin_icon.get_rect(center=(ccx, ccy)))
+    surface.blit(coin_surf, (ccx + 15, ccy - coin_surf.get_height() // 2))
 
     pygame.draw.circle(surface, (16, 18, 30), (badge_cx, badge_cy), 20)
     arc = pygame.Rect(badge_cx - 20, badge_cy - 20, 40, 40)

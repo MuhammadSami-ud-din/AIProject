@@ -686,6 +686,7 @@ MOVE_INPUTS = {
     "Jab": "J", "Heavy Punch": "K", "Light Kick": "U", "Heavy Kick": "I",
     "Low Sweep": "C + I", "Overhead Strike": "Fwd + K", "Crouching Jab": "C + J",
     "Crouching Kick": "C + U", "Anti-Air Uppercut": "C + K", "Normal Throw": "J + U",
+    "Jump Punch": "Space, J", "Jump Kick": "Space, U", "Backdash": "Back x2", "Dash": "Fwd x2",
     "Inferno Dragon Rush": "H", "Titan Quake": "H", "Phantom Cyclone": "H", "Sunburst Palm": "H",
     "Crimson Rush": "Fwd + O", "Rising Uppercut": "O", "Berserker Charge": "Back + O",
     "Clinch Slam": "Down + O", "Blood Fury": "P",
@@ -746,7 +747,7 @@ def move_list_screen(surface, clock):
         else:
             char_dict = CHARACTER_MOVES.get(name, {})
             moves = [m for m in char_dict.values() if "Special" in m.name or "Super" in m.name
-                     or m.action.name.startswith("SPECIAL") or m.action.name == "SUPER"]
+                     or m.action.name.startswith("SPECIAL") or m.action.name in ("SUPER", "SIGNATURE")]
             moves = moves or list(char_dict.values())[:10]
         y = hy + 34
         for i, m in enumerate(moves[:12]):
@@ -759,6 +760,8 @@ def move_list_screen(surface, clock):
                 prop += ", Launch"
             if m.meter_cost > 0:
                 prop += f", Cost {int(m.meter_cost)}"
+            if getattr(m, "is_signature", False):
+                prop = "Signature, " + prop
             adv = f"{'+' if m.on_block > 0 else ''}{m.on_block}"
             vals = [(m.name, TEXT_WHITE), (MOVE_INPUTS.get(m.name, m.action.name), (110, 220, 255)),
                     (f"{m.damage:.1f}", (255, 130, 120)), (f"{m.startup}f", (220, 220, 230)),
@@ -875,9 +878,9 @@ def _build_result_view(stats: dict) -> _ResultView:
             title = f"{PRIMARY_PALETTES.get(w_char, {}).get('title', w_char).upper()} WINS"
             col, bg = PRIMARY_PALETTES.get(w_char, {}).get("accent", GOLD_TEXT), "victory"
         elif (winner_side == 1) == (p1_kind == "human"):
-            title, col, bg = "YOU WIN", (241, 196, 15), "victory"
+            title, col, bg = "YOU WON", (241, 196, 15), "victory"
         else:
-            title, col, bg = "YOU LOSE", (231, 76, 60), "defeat"
+            title, col, bg = "YOU LOST", (231, 76, 60), "defeat"
     else:
         title, col, bg = "DRAW", (189, 195, 199), "draw"
 
@@ -955,9 +958,6 @@ def _build_result_view(stats: dict) -> _ResultView:
 
 # Layout of the results panel, derived from the screen size.
 _RES_PANEL = pygame.Rect(40, 14, SCREEN_WIDTH - 80, SCREEN_HEIGHT - 28)
-_RES_PORTRAIT_W = 150
-_RES_TABLE = pygame.Rect(_RES_PANEL.x + _RES_PORTRAIT_W + 44, 168,
-                         _RES_PANEL.width - 2 * (_RES_PORTRAIT_W + 44), 200)
 
 
 def _draw_result_title(surface, view: _ResultView, elapsed: float) -> None:
@@ -982,105 +982,52 @@ def _draw_result_title(surface, view: _ResultView, elapsed: float) -> None:
         x += s.get_width()
 
 
-def _draw_result_chips(surface, view: _ResultView) -> None:
-    if not view.chips:
-        return
-    chip_w, chip_h, spacing = 178, 24, 14
-    total = len(view.chips) * chip_w + (len(view.chips) - 1) * spacing
-    x0 = CENTER_X - total // 2
-    for i, (txt, col) in enumerate(view.chips):
-        r = pygame.Rect(x0 + i * (chip_w + spacing), 114, chip_w, chip_h)
-        pygame.draw.rect(surface, (18, 20, 32), r, border_radius=12)
-        pygame.draw.rect(surface, col, r, width=1, border_radius=12)
-        draw_text(surface, txt, 13, col, role="ui", center=r.center, max_width=chip_w - 10)
+def _result_human_side(stats: dict, view: _ResultView) -> Optional[int]:
+    if view.is_ai_vs_ai or view.is_local_versus:
+        return None
+    if stats.get("p1_kind", "human") == "human":
+        return 1
+    if stats.get("p2_kind", "ai") == "human":
+        return 2
+    return None
 
 
-def _draw_result_portraits(surface, view: _ResultView) -> None:
-    decided = view.winner_side in (1, 2)
-    for side in ("left", "right"):
-        is_left = side == "left"
-        char = view.left_char if is_left else view.right_char
-        status = view.left_status if is_left else view.right_status
-        winner = is_left and decided
-        loser = (not is_left) and decided
-        w = _RES_PORTRAIT_W if not loser else int(_RES_PORTRAIT_W * 0.84)
-        h = int(w * 1.25)
-        box = pygame.Rect(0, 0, w + 16, h + 46)
-        box.midtop = ((_RES_PANEL.x + 22 + _RES_PORTRAIT_W // 2 + 8) if is_left
-                      else (_RES_PANEL.right - 22 - _RES_PORTRAIT_W // 2 - 8), 160 + (14 if loser else 0))
-        draw_obsidian_card(surface, box, is_selected=winner, border_radius=12)
-        slot = pygame.Rect(box.x + 8, box.y + 8, w, h)
-        portrait = assets.get_portrait(char, size=(w, h), flip_h=not is_left)
-        if loser:
-            portrait = portrait.copy()
-            dark = pygame.Surface((w, h), pygame.SRCALPHA)
-            dark.fill((0, 0, 0, 130))
-            portrait.blit(dark, (0, 0))
-        surface.blit(portrait, slot)
-        pygame.draw.rect(surface, GOLD_TEXT if winner else (80, 85, 100), slot, 1, border_radius=6)
-        col = GOLD_BRIGHT if winner else (150, 155, 165)
-        draw_text(surface, status, 18 if winner else 15, col, role="display", center=(box.centerx, box.bottom - 20))
+def _draw_result_reward(surface, view: _ResultView, tier, human_side: Optional[int],
+                        reward_info: Optional[dict], elapsed: float) -> None:
+    """Trophy, its tier name, the gold earned (coin x amount) and any unlocked achievement."""
+    from frontend import rewards_ui
 
+    rewards_ui.draw_trophy(surface, (CENTER_X, 208), tier, 160, elapsed)
+    draw_text(surface, tier.label, 28, tier.light, role="display", center=(CENTER_X, 312), shadow=True)
+    if human_side is None and view.winner_side in (1, 2):
+        sub = "Awarded to " + (f"PLAYER {view.winner_side}" if view.is_local_versus
+                               else view.title.replace(" WINS", ""))
+    else:
+        sub = tier.subtitle
+    draw_text(surface, sub, 15, TEXT_MUTED, role="ui", center=(CENTER_X, 337), max_width=600)
 
-def _draw_result_table(surface, view: _ResultView) -> None:
-    t = _RES_TABLE
-    c1 = t.x + int(t.width * 0.53)
-    c2 = t.x + int(t.width * 0.85)
-    draw_text(surface, "MATCH STATS", 15, TEXT_GOLD_MUTED, role="ui", midleft=(t.x + 8, t.y))
-    draw_text(surface, view.p1_head[0], 16, P1_COLOUR, role="ui", center=(c1, t.y - 6), max_width=150)
-    draw_text(surface, view.p1_head[1], 12, TEXT_MUTED, role="body", center=(c1, t.y + 12), max_width=150)
-    draw_text(surface, view.p2_head[0], 16, view.p2_color, role="ui", center=(c2, t.y - 6), max_width=150)
-    draw_text(surface, view.p2_head[1], 12, TEXT_MUTED, role="body", center=(c2, t.y + 12), max_width=150)
-    y = t.y + 28
-    for label, n1, n2, s1, s2 in view.stat_rows:
-        row = pygame.Rect(t.x, y, t.width, 34)
-        surface.blit(_row_fill(row.width, row.height), row.topleft)
-        draw_text(surface, label, 14, (200, 204, 215), role="body", midleft=(row.x + 10, y + 13))
-        better1, better2 = n1 > n2, n2 > n1
-        draw_text(surface, s1, 16 if better1 else 15, P1_COLOUR if better1 else (WHITE if not better2 else (140, 140, 150)),
-                  role="ui" if better1 else "body", center=(c1, y + 13))
-        draw_text(surface, s2, 16 if better2 else 15, view.p2_color if better2 else (WHITE if not better1 else (140, 140, 150)),
-                  role="ui" if better2 else "body", center=(c2, y + 13))
-        bar_w = row.width - 20
-        frac = max(0.04, min(0.96, n1 / (n1 + n2))) if (n1 + n2) > 0 else 0.5
-        w1 = int(round(bar_w * frac))
-        pygame.draw.rect(surface, P1_COLOUR, (row.x + 10, y + 27, w1, 3))
-        pygame.draw.rect(surface, view.p2_color, (row.x + 10 + w1, y + 27, bar_w - w1, 3))
-        y += 40
+    if reward_info and reward_info.get("total_coins", 0) > 0:
+        total = int(reward_info.get("total_coins", 0))
+        k = min(1.0, max(0.0, (elapsed - 0.35) / 1.0))
+        shown = int(round(total * (1.0 - (1.0 - k) ** 2)))
+        pulse = 1.0 + (0.12 * math.sin(min(1.0, (elapsed - 1.35) / 0.25) * math.pi) if 1.35 < elapsed < 1.6 else 0.0)
+        coin = rewards_ui.get_coin(int(66 * pulse))
+        amount = render_title(f"x {shown}", 40, top=GOLD_BRIGHT, bottom=GOLD_TEXT)
+        gap = 14
+        row_w = coin.get_width() + gap + amount.get_width()
+        x0 = CENTER_X - row_w // 2
+        cy = 384
+        surface.blit(coin, coin.get_rect(midleft=(x0, cy)))
+        surface.blit(amount, amount.get_rect(midleft=(x0 + coin.get_width() + gap, cy + 2)))
+        draw_text(surface, "GOLD EARNED", 12, TEXT_GOLD_MUTED, role="ui", center=(CENTER_X, cy + 38))
 
-
-_ROW_CACHE: Dict[Tuple[int, int], pygame.Surface] = {}
-
-
-def _row_fill(w: int, h: int) -> pygame.Surface:
-    if (w, h) not in _ROW_CACHE:
-        s = pygame.Surface((w, h), pygame.SRCALPHA)
-        pygame.draw.rect(s, (26, 28, 44, 200), (0, 0, w, h), border_radius=6)
-        _ROW_CACHE[(w, h)] = s
-    return _ROW_CACHE[(w, h)]
-
-
-def _draw_result_rewards(surface, view: _ResultView, reward_info: Optional[dict], elapsed: float) -> None:
-    y = 404
-    draw_text(surface, view.info, 14, TEXT_MUTED, role="ui", center=(CENTER_X, y))
-    if reward_info:
-        tot = reward_info.get("total_coins", 0)
-        anim = int(tot * min(1.0, elapsed / 1.0))
-        txt = f"PRIZE  +{anim} GOLD"
-        bonuses = [f"{lbl} +{val}" for lbl, val in reward_info.get("breakdown", [])[:3] if val > 0]
-        if bonuses:
-            txt += "   (" + ", ".join(bonuses) + ")"
-        r = pygame.Rect(0, 0, 640, 26)
-        r.center = (CENTER_X, y + 26)
-        pygame.draw.rect(surface, (30, 26, 16), r, border_radius=13)
-        pygame.draw.rect(surface, GOLD_TEXT, r, width=1, border_radius=13)
-        draw_text(surface, txt, 14, GOLD_BRIGHT, role="ui", center=r.center, max_width=620)
     if view.trophies:
-        draw_text(surface, "TROPHY UNLOCKED: " + ", ".join(view.trophies), 14, GOLD_TEXT, role="ui",
-                  center=(CENTER_X, y + 52))
-    elif view.missions:
-        draw_text(surface, "MISSION COMPLETE: " + ", ".join(view.missions), 14, SUCCESS_GREEN, role="ui",
-                  center=(CENTER_X, y + 52))
+        txt = "ACHIEVEMENT UNLOCKED  ·  " + ", ".join(view.trophies)
+        pill = pygame.Rect(0, 0, min(620, 40 + len(txt) * 8), 26)
+        pill.center = (CENTER_X, 448)
+        pygame.draw.rect(surface, (34, 28, 14), pill, border_radius=13)
+        pygame.draw.rect(surface, GOLD_TEXT, pill, width=1, border_radius=13)
+        draw_text(surface, txt, 13, GOLD_BRIGHT, role="ui", center=pill.center, max_width=pill.width - 20)
 
 
 RESULT_ACTIONS = ("rematch", "character_select", "menu")
@@ -1092,8 +1039,9 @@ def results_screen(surface, clock, stats_or_result, p1_name=None, p2_name=None,
                    lockout_s=0.8, ai_timeout_s=10.0, button_labels: Optional[Sequence[str]] = None):
     """Result screen after the deciding round.
 
-    Shows the result title, round chips, both portraits (winner left), a stats
-    table with comparison bars, coin rewards and three buttons. Rematch is the
+    Shows the result title and round score, the trophy earned (gold / silver
+    cup for a win, bronze / iron medal for a loss), the gold coins earned
+    (coin x amount) and any achievement unlocked, plus three buttons. Rematch is the
     default button (Enter = instant rematch); R / C / Esc are direct shortcuts.
     Input is ignored for `lockout_s` seconds so a mashed attack key cannot skip
     the screen. AI-vs-AI results auto-return after `ai_timeout_s`.
@@ -1106,6 +1054,15 @@ def results_screen(surface, clock, stats_or_result, p1_name=None, p2_name=None,
     reward_info = _award_match_coins(stats) if (
         not view.is_ai_vs_ai and not view.is_local_versus
         and "human" in (stats.get("p1_kind", "human"), stats.get("p2_kind", "ai"))) else None
+
+    bonus = int(stats.get("bonus_coins", 0) or 0)
+    if bonus > 0:  # e.g. campaign first-clear bonus, granted by the caller; display only
+        reward_info = dict(reward_info or {"total_coins": 0})
+        reward_info["total_coins"] = int(reward_info.get("total_coins", 0)) + bonus
+
+    from frontend import rewards_ui
+    human_side = _result_human_side(stats, view)
+    tier = rewards_ui.trophy_tier(view.winner_side, view.rounds, human_side)
 
     labels = tuple(button_labels) if button_labels else RESULT_LABELS
     btn_w, btn_h, gap = 230, 46, 26
@@ -1151,7 +1108,7 @@ def results_screen(surface, clock, stats_or_result, p1_name=None, p2_name=None,
                     if r.collidepoint(event.pos):
                         return RESULT_ACTIONS[i]
 
-        if reward_info and elapsed < 1.0 and reward_info.get("total_coins", 0) > 0:
+        if reward_info and 0.35 <= elapsed < 1.35 and reward_info.get("total_coins", 0) > 0:
             step = int(elapsed * 8)
             if step != last_ding:
                 audio.play_sfx("coin")
@@ -1161,11 +1118,7 @@ def results_screen(surface, clock, stats_or_result, p1_name=None, p2_name=None,
         draw_obsidian_card(surface, _RES_PANEL, border_radius=18, bg_color=(12, 13, 24))
         pygame.draw.rect(surface, view.result_col, _RES_PANEL, width=2, border_radius=18)
         _draw_result_title(surface, view, elapsed)
-        _draw_result_chips(surface, view)
-        pygame.draw.line(surface, (52, 56, 80), (_RES_PANEL.x + 24, 148), (_RES_PANEL.right - 24, 148), 1)
-        _draw_result_portraits(surface, view)
-        _draw_result_table(surface, view)
-        _draw_result_rewards(surface, view, reward_info, elapsed)
+        _draw_result_reward(surface, view, tier, human_side, reward_info, elapsed)
 
         for i, r in enumerate(buttons):
             draw_button(surface, r, f"{labels[i]}", selected=(not locked and i == selected),
@@ -1403,8 +1356,8 @@ def settings_screen(surface, clock, settings):
 
         _screen_bg(surface, "SETTINGS", frame)
         rows = _settings_rows(settings)
-        row_rects = draw_option_rows(surface, rows, row_index[sel_key], top=HEADER_H - 6, width=600,
-                                     row_h=29, gap=3)
+        row_rects = draw_option_rows(surface, rows, row_index[sel_key], top=HEADER_H - 8, width=600,
+                                     row_h=25, gap=2)
         if time.time() < status_until and status_msg:
             draw_description_pill(surface, status_msg, y=DESC_Y + 8)
         else:
@@ -1523,6 +1476,15 @@ def controls_screen(surface, clock):
         clock.tick(30)
 
 
+def _readable(col):
+    """Lift dark palette colours (e.g. Shadow's deep purple) so text stays legible on dark panels."""
+    lum = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2]
+    if lum >= 120:
+        return col
+    k = 120.0 / max(1.0, lum)
+    return tuple(min(255, int(c * k + 40)) for c in col)
+
+
 def statistics_screen(surface, clock, player_id: Optional[int] = None):
     """Show match statistics with two tabs:
 
@@ -1532,8 +1494,8 @@ def statistics_screen(surface, clock, player_id: Optional[int] = None):
                    'vs human' and 'vs AI', plus chronological AI history.
     """
     font_large = get_font(FONT_SIZE_LARGE, bold=True)
-    font_medium = get_font(FONT_SIZE_MEDIUM, bold=True)
-    font_small = get_font(20, bold=False)
+    font_medium = fonts.font("display", 24)
+    font_small = fonts.font("body", 16)
 
     active_tab = 0  # 0 = You, 1 = AI
 
@@ -1606,7 +1568,7 @@ def statistics_screen(surface, clock, player_id: Optional[int] = None):
                 surface.blit(empty_msg, empty_msg.get_rect(center=(SCREEN_WIDTH // 2, 215)))
             else:
                 for r in human_records[:4]:
-                    opp_color = PRIMARY_PALETTES.get(r["opponent"], {}).get("body", WHITE)
+                    opp_color = _readable(PRIMARY_PALETTES.get(r["opponent"], {}).get("body", WHITE))
                     w_l_d = f"{r['wins']} - {r['losses']} - {r['draws']}"
                     pct = round((r["wins"] / r["played"]) * 100, 1) if r["played"] > 0 else 0.0
 
@@ -1645,7 +1607,7 @@ def statistics_screen(surface, clock, player_id: Optional[int] = None):
                 surface.blit(empty_m, empty_m.get_rect(center=(SCREEN_WIDTH // 2, 400)))
             else:
                 for m in last_matches:
-                    dt_short = m["played_at"][:16] if m.get("played_at") else ""
+                    dt_short = m["played_at"][5:16] if m.get("played_at") else ""  # "MM-DD HH:MM"
                     opp = m.get("p2_character", "Fighter")
                     diff = m.get("p2_difficulty", "MEDIUM")
                     score = f"{m.get('rounds_p1', 0)} - {m.get('rounds_p2', 0)}"
@@ -1693,7 +1655,7 @@ def statistics_screen(surface, clock, player_id: Optional[int] = None):
                 surface.blit(empty_ai, empty_ai.get_rect(center=(SCREEN_WIDTH // 2, 215)))
             else:
                 for r in ai_records[:4]:
-                    f_col = PRIMARY_PALETTES.get(r["character"], {}).get("body", WHITE)
+                    f_col = _readable(PRIMARY_PALETTES.get(r["character"], {}).get("body", WHITE))
                     wld = f"{r['wins']} - {r['losses']} - {r['draws']}"
                     surface.blit(font_small.render(r["character"], True, f_col), (100, y_pos))
                     surface.blit(font_small.render(r["difficulty"], True, WHITE), (250, y_pos))
@@ -1834,7 +1796,7 @@ def _draw_rules_page(surface, font_medium, font_small):
     _draw_manual_card(surface, r1, border_color=(130, 150, 190), bg_color=card_bg)
     surface.blit(font_medium.render("Match & Arena Rules", True, (240, 215, 90)), (c1_x + 14, 118))
     rules_c1 = [
-        "• 800px arena with walls (supports hard Wall Bounce juggles).",
+        "• 3D floor: 800px wide with walls, 300px deep (W/S to sidestep).",
         "• Best of 3 rounds, 60 seconds per round.",
         "• Win a round by KO (0 HP) or timeout (highest remaining health).",
         "• Equal health at time-out results in a drawn round.",
@@ -1848,7 +1810,7 @@ def _draw_rules_page(surface, font_medium, font_small):
     surface.blit(font_medium.render("High / Low Guard & Throws", True, (100, 205, 255)), (c1_x + 14, 254))
     guard_lines = [
         "• Standing Block (L): Blocks High & Mid attacks. Vulnerable to Lows!",
-        "• Crouching Block (S+L): Blocks Low & Mid attacks. Vulnerable to Highs!",
+        "• Crouching Block (C+L): Blocks Low & Mid attacks. Vulnerable to Highs!",
         "• Throw (J+U): Unblockable grip that breaks turtling defenders.",
         "• Throw Tech: Press Throw within 7 frames of being grabbed to escape.",
     ]
@@ -1964,8 +1926,8 @@ def _draw_controls_page(surface, font_medium, font_small):
         ("C + L (hold)", "Crouching Low Block (blocks Low & Mid attacks)"),
         ("L (tap)", "Perfect Parry (within 4f of hit: 0 dmg, staggers foe)"),
         ("L + O", "Burst (costs 50 meter in hitstun: ends enemy combo)"),
-        ("O", "Special Neutral (character signature move 1)"),
-        ("D + O / A + O", "Special Forward / Special Back"),
+        ("O", "Special Neutral (each fighter's own special)"),
+        ("Fwd/Back + O", "Special Forward / Special Back"),
         ("C + O", "Special Down (command grab / ground slam)"),
         ("P", "Super Move (costs 100 meter, or 60 in Fury)"),
     ]
@@ -1999,11 +1961,12 @@ def _draw_specials_page(surface, font_medium, font_small):
             "border": (220, 60, 60),
             "accent": (255, 100, 100),
             "moves": [
-                ("O", "Crimson Rush", "3-hit advancing dash punch string"),
-                ("D+O", "Rising Uppercut", "Anti-air launcher, beats jumps"),
-                ("A+O", "Berserker Charge", "Armored dash (takes 50% dmg)"),
-                ("S+O", "Clinch Slam", "Close-range command grab"),
-                ("P", "Blood Fury (Super)", "8-hit cinematic combo super"),
+                ("O", "Rising Uppercut", "Anti-air launcher, beats jumps"),
+                ("Fwd+O", "Crimson Rush", "Advancing rush punch string"),
+                ("Back+O", "Berserker Charge", "Armoured shoulder tackle"),
+                ("C+O", "Clinch Slam", "Command grab, ground bounce"),
+                ("P", "Blood Fury (Super)", "Berserk flurry finisher"),
+                ("H", "Inferno Dragon Rush", "Flaming rush + launcher"),
             ],
             "trait_lines": ["High close-range damage output", "and aggressive cancel pressure."],
         },
@@ -2013,11 +1976,12 @@ def _draw_specials_page(surface, font_medium, font_small):
             "border": (110, 160, 230),
             "accent": (140, 190, 255),
             "moves": [
-                ("O", "Iron Wall", "Counter stance; parries & hits"),
-                ("D+O", "Shield Bash", "Pushes foe away (costs 25m)"),
-                ("A+O", "Reflector", "Reflects projectiles back"),
-                ("S+O", "Punisher Grip", "Armored grab; beats blocking"),
-                ("P", "Fortress Crush (Super)", "Counter super upon being hit"),
+                ("O", "Punisher Grip", "Armoured grab; beats blocking"),
+                ("Fwd+O", "Shield Bash", "Shoves the foe away"),
+                ("Back+O", "Reflector", "Reflects projectiles back"),
+                ("C+O", "Iron Wall", "Counter stance; hits back"),
+                ("P", "Fortress Crush (Super)", "Glowing double-hammer smash"),
+                ("H", "Titan Quake", "Floor-wide shockwave (low)"),
             ],
             "trait_lines": ["Takes 50% less chip damage", "when holding block."],
         },
@@ -2027,11 +1991,12 @@ def _draw_specials_page(surface, font_medium, font_small):
             "border": (175, 105, 235),
             "accent": (205, 140, 255),
             "moves": [
-                ("O", "Shadow Step", "Teleports behind the opponent"),
-                ("D+O", "Phantom Kick", "Low-Mid-Mid deceptive kick"),
-                ("A+O", "Feint Strike", "Fake attack into dash / grab"),
-                ("S+O", "Energy Dart", "Fast horizontal projectile"),
-                ("P", "Vanishing Arts (Super)", "Multi-angle teleport super"),
+                ("O", "Energy Dart", "Fast horizontal projectile"),
+                ("Fwd+O", "Shadow Step", "Slips behind the opponent"),
+                ("Back+O", "Feint Strike", "Fake jab, snap back"),
+                ("C+O", "Phantom Kick", "Low sliding kick"),
+                ("P", "Vanishing Arts (Super)", "Afterimage spinning kicks"),
+                ("H", "Phantom Cyclone", "Invulnerable 720° blade spin"),
             ],
             "trait_lines": ["Double Jump (Space in air) and", "Air Dash (double-tap A/D in air)."],
         },
@@ -2041,11 +2006,12 @@ def _draw_specials_page(surface, font_medium, font_small):
             "border": (235, 195, 60),
             "accent": (255, 220, 100),
             "moves": [
-                ("O", "Tactician Stance", "Cycles Rush / Guard / Evade"),
-                ("D+O", "Gambit Strike", "Advancing tactical thrust"),
-                ("A+O", "Golden Read", "Counter read if foe acts in 30f"),
-                ("S+O", "Checkmate", "Tactical ground slam finisher"),
-                ("P", "Grandmaster (Super)", "Calculated full-screen super"),
+                ("O", "Golden Read", "Predicts and punishes foe"),
+                ("Fwd+O", "Gambit Strike", "Advancing tactical thrust"),
+                ("Back+O", "Tactical Step", "Slip back into the depth"),
+                ("C+O", "Tactician Stance", "Cycles Rush / Guard / Evade"),
+                ("P", "Checkmate (Super)", "Palm flurry finisher"),
+                ("H", "Sunburst Palm", "Guard-crushing palm strike"),
             ],
             "trait_lines": ["Tracks enemy attack habits and", "dynamically shifts counters."],
         },
@@ -2082,8 +2048,8 @@ def _draw_specials_page(surface, font_medium, font_small):
             surface.blit(name_surf, (card_x + 14 + badge_w, cur_y))
 
             desc_surf = font_small.render(m_desc, True, (170, 180, 200))
-            surface.blit(desc_surf, (card_x + 10, cur_y + 19))
-            cur_y += 41
+            surface.blit(desc_surf, (card_x + 10, cur_y + 16))
+            cur_y += 34
 
         # Passive Trait box (separated clearly at y=380, zero overlap)
         pygame.draw.line(surface, (60, 70, 95), (card_x + 8, 380), (card_x + col_w - 8, 380), 1)
@@ -2229,58 +2195,60 @@ def model_insights_screen(surface, clock):
         # Left Panel: Model Registry & Versions
         left_panel = pygame.Rect(45, 108, 450, 360)
         _draw_manual_card(surface, left_panel, border_color=(90, 110, 150))
-        surface.blit(font_medium.render(f"Registered Models ({active_char})", True, (240, 215, 90)), (left_panel.x + 14, 118))
+        draw_text(surface, f"Registered Models ({active_char})", 18, (240, 215, 90), role='ui', topleft=(left_panel.x + 14, 118), max_width=425)
         pygame.draw.line(surface, (70, 80, 105), (left_panel.x + 14, 144), (left_panel.x + left_panel.width - 14, 144), 1)
 
-        row_y = 154
-        surface.blit(font_small.render("VER", True, (160, 170, 190)), (left_panel.x + 14, row_y))
-        surface.blit(font_small.render("STATUS", True, (160, 170, 190)), (left_panel.x + 80, row_y))
-        surface.blit(font_small.render("ELO", True, (160, 170, 190)), (left_panel.x + 190, row_y))
-        surface.blit(font_small.render("WIN %", True, (160, 170, 190)), (left_panel.x + 270, row_y))
-        surface.blit(font_small.render("UPDATED", True, (160, 170, 190)), (left_panel.x + 350, row_y))
-        row_y += 24
+        # Fixed columns; every cell is clipped to its column so long values
+        # (e.g. an old full checkpoint path) can never overlap the next one.
+        lx = left_panel.x
+        cols = ((lx + 14, 62), (lx + 82, 118), (lx + 206, 66), (lx + 278, 66), (lx + 350, 86))
+        row_y = 160
+        for (cx, cw), head in zip(cols, ("VER", "STATUS", "ELO", "WIN %", "UPDATED")):
+            draw_text(surface, head, 13, (160, 170, 190), role="ui", midleft=(cx, row_y), max_width=cw)
+        row_y += 26
 
         if not models:
-            surface.blit(
-                font_small.render("No trained checkpoints yet. Click 'Train Now' to begin!", True, LIGHT_GREY),
-                (left_panel.x + 14, row_y + 40),
-            )
+            draw_text(surface, "No trained checkpoints yet. Press T to train one.", 15, LIGHT_GREY,
+                      role="body", midleft=(lx + 14, row_y + 40), max_width=left_panel.width - 28)
         else:
-            for m in models[:8]:
-                st = m.get("status", "candidate")
-                if st == "live":
-                    status_color = (100, 255, 120)
-                elif st == "promoted":
-                    status_color = (100, 200, 255)
-                elif st == "archived":
-                    status_color = (160, 180, 210)
-                else:
-                    status_color = (255, 100, 100)
-                surface.blit(font_small.render(m.get("version_tag", "v001"), True, WHITE), (left_panel.x + 14, row_y))
-                surface.blit(font_small.render(st.upper(), True, status_color), (left_panel.x + 80, row_y))
-                surface.blit(font_small.render(f"{m.get('elo', 1000.0):.1f}", True, (240, 220, 100)), (left_panel.x + 190, row_y))
-                surface.blit(font_small.render(f"{m.get('win_rate', 0.0)*100:.1f}%", True, WHITE), (left_panel.x + 270, row_y))
-                ago_min = max(0, int((time.time() - m.get("timestamp", time.time())) / 60))
-                surface.blit(font_small.render(f"{ago_min}m ago", True, LIGHT_GREY), (left_panel.x + 350, row_y))
-                row_y += 22
+            for i, m in enumerate(models[:10]):
+                st = str(m.get("status", "candidate"))
+                status_color = {"live": (100, 255, 120), "promoted": (100, 200, 255),
+                                "archived": (160, 180, 210)}.get(st, (255, 110, 110))
+                if i % 2 == 0:
+                    pygame.draw.rect(surface, (26, 30, 46), (lx + 8, row_y - 12, left_panel.width - 16, 24),
+                                     border_radius=5)
+                ago_min = max(0, int((time.time() - (m.get("timestamp") or time.time())) / 60))
+                ago = f"{ago_min}m ago" if ago_min < 60 else (f"{ago_min // 60}h ago" if ago_min < 1440
+                                                               else f"{ago_min // 1440}d ago")
+                cells = (
+                    (m.get("version_tag", "v001"), WHITE),
+                    (st.replace("_", " ").upper(), status_color),
+                    (f"{float(m.get('elo') or 1000.0):.0f}", (240, 220, 100)),
+                    (f"{float(m.get('win_rate') or 0.0) * 100:.1f}%", WHITE),
+                    (ago, LIGHT_GREY),
+                )
+                for (cx, cw), (txt, colr) in zip(cols, cells):
+                    draw_text(surface, str(txt), 14, colr, role="ui", midleft=(cx, row_y), max_width=cw)
+                row_y += 26
 
         # Right Panel: Style Constraints & Explanation Preview
         right_panel = pygame.Rect(520, 108, 455, 360)
         _draw_manual_card(surface, right_panel, border_color=(120, 100, 170))
-        surface.blit(font_medium.render("Style Check & Neural Explanation", True, (190, 140, 255)), (right_panel.x + 14, 118))
+        draw_text(surface, "Style Check & Neural Explanation", 18, (190, 140, 255), role='ui', topleft=(right_panel.x + 14, 118), max_width=425)
         pygame.draw.line(surface, (70, 80, 105), (right_panel.x + 14, 144), (right_panel.x + right_panel.width - 14, 144), 1)
 
         # Live model stats
         live_m = registry.get_live_model(active_char)
         s_y = 154
         if live_m:
-            surface.blit(font_small.render(f"Live Model: {live_m['version_tag']} (Elo: {live_m['elo']:.1f})", True, (100, 255, 120)), (right_panel.x + 14, s_y))
+            draw_text(surface, f"Live Model: {live_m['version_tag']} (Elo: {live_m['elo']:.1f})", 15, (100, 255, 120), role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
             s_y += 22
-            surface.blit(font_small.render(f"• Aggression Score: {live_m.get('aggression', 0.0):.2f}", True, WHITE), (right_panel.x + 14, s_y))
+            draw_text(surface, f"• Aggression Score: {live_m.get('aggression', 0.0):.2f}", 15, WHITE, role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
             s_y += 20
-            surface.blit(font_small.render(f"• Defense Rate: {live_m.get('defense', 0.0):.1f} blocks/min", True, WHITE), (right_panel.x + 14, s_y))
+            draw_text(surface, f"• Defense Rate: {live_m.get('defense', 0.0):.1f} blocks/min", 15, WHITE, role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
             s_y += 20
-            surface.blit(font_small.render(f"• Average Spacing: {live_m.get('avg_distance', 0.0):.1f} px", True, WHITE), (right_panel.x + 14, s_y))
+            draw_text(surface, f"• Average Spacing: {live_m.get('avg_distance', 0.0):.1f} px", 15, WHITE, role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
         else:
             from backend.ai.difficulty import resolve_learned_model
             from backend.learning import config as lcfg
@@ -2289,9 +2257,9 @@ def model_insights_screen(surface, clock):
                 label = f"HIGH/HELL model: {os.path.basename(resolved)} (no live promotion)"
             else:
                 label = "HIGH/HELL model: none found - rule-based FSM + search"
-            surface.blit(font_small.render(label, True, (240, 215, 90)), (right_panel.x + 14, s_y))
+            draw_text(surface, label, 15, (240, 215, 90), role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
             s_y += 24
-            surface.blit(font_small.render("Style Constraints:", True, LIGHT_GREY), (right_panel.x + 14, s_y))
+            draw_text(surface, "Style Constraints:", 15, LIGHT_GREY, role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
             s_y += 20
             if active_char == "Crimson":
                 rule = f"• Aggression >= {lcfg.STYLE_CRIMSON_MIN_AGGRESSION:.2f}"
@@ -2303,18 +2271,18 @@ def model_insights_screen(surface, clock):
             else:
                 rule = (f"• Action entropy >= {lcfg.STYLE_GOLDEN_ENTROPY_MIN:.1f} bits and "
                         f">= {lcfg.STYLE_MIN_DAMAGE_PER_MINUTE:.0f}% dmg/min")
-            surface.blit(font_small.render(rule, True, WHITE), (right_panel.x + 14, s_y))
+            draw_text(surface, rule, 15, WHITE, role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
 
         s_y += 30
         pygame.draw.line(surface, (70, 80, 105), (right_panel.x + 14, s_y), (right_panel.x + right_panel.width - 14, s_y), 1)
         s_y += 10
-        surface.blit(font_medium.render("Decision Explanation Preview", True, (100, 220, 255)), (right_panel.x + 14, s_y))
+        draw_text(surface, "Decision Explanation Preview", 18, (100, 220, 255), role='ui', topleft=(right_panel.x + 14, s_y), max_width=425)
         s_y += 24
-        surface.blit(font_small.render("Live decision explanations (policy confidence,", True, WHITE), (right_panel.x + 14, s_y))
+        draw_text(surface, "Live decision explanations (policy confidence,", 15, WHITE, role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
         s_y += 20
-        surface.blit(font_small.render("opponent prediction, latency) are shown in the", True, WHITE), (right_panel.x + 14, s_y))
+        draw_text(surface, "opponent prediction, latency) are shown in the", 15, WHITE, role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
         s_y += 20
-        surface.blit(font_small.render("AI vs AI viewer, measured from the real match.", True, WHITE), (right_panel.x + 14, s_y))
+        draw_text(surface, "AI vs AI viewer, measured from the real match.", 15, WHITE, role='body', topleft=(right_panel.x + 14, s_y), max_width=425)
 
         # Bottom Bar: Live Training Progress & Actions
         bottom_box = pygame.Rect(45, 480, SCREEN_WIDTH - 90, 60)
@@ -2329,7 +2297,8 @@ def model_insights_screen(surface, clock):
             pygame.draw.rect(surface, (50, 160, 240), fill_rect, border_radius=4)
         pygame.draw.rect(surface, (70, 90, 130), p_bar_rect, 1, border_radius=4)
 
-        surface.blit(font_small.render(training_manager.last_status, True, WHITE), (55, 516))
+        draw_text(surface, str(training_manager.last_status), 14, WHITE, role="body",
+                  midleft=(55, 524), max_width=SCREEN_WIDTH - 340)
 
         # Train button
         btn_text = "Training..." if training_manager.is_alive() else f"Train {active_char} (T)"

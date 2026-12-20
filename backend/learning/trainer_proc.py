@@ -33,7 +33,7 @@ def background_train_worker(
     """Worker target executed inside a multiprocessing.Process."""
     # Imported inside the child so the game process does not pay for torch at import time.
     from backend.learning.bc import train_bc_model
-    from backend.learning.league import LeagueManager
+    from backend.learning.league import LeagueManager, clean_version_tag
     from backend.learning.policy_agent import PolicyAgent
     from backend.learning.ppo import PPOTrainer
     import torch
@@ -77,7 +77,7 @@ def background_train_worker(
 
         res = trainer.train(total_updates=total_updates, progress_callback=on_update)
         latest_pt = res["latest_checkpoint"] or trainer.save_checkpoint()
-        version_tag = latest_pt.rsplit("/", 1)[-1].replace(".pt", "")
+        version_tag = clean_version_tag(latest_pt)  # basename on Windows paths too
 
         report(max_steps - 1, "Running League Promotion Tournament...", reward=0.0)
         candidate = PolicyAgent(personality, model_path=latest_pt, use_registry=False)

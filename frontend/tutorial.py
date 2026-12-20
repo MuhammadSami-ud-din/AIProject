@@ -23,7 +23,7 @@ from frontend.camera_effects import CameraState
 from frontend.draw_fighter import draw_fighter
 from frontend.hud import draw_hud
 from frontend.input_handler import DEFAULT_KEY_BINDINGS, InputHandler, current_bindings, get_human_action  # noqa: F401
-from frontend.fantasy_ui import draw_obsidian_card, GOLD_TEXT, GOLD_BRIGHT, PANEL_BORDER_GLOW, TEXT_WHITE, TEXT_MUTED
+from frontend.fantasy_ui import draw_obsidian_card, draw_text, GOLD_TEXT, GOLD_BRIGHT, PANEL_BORDER_GLOW, TEXT_WHITE, TEXT_MUTED
 from frontend.theme import (
     BLACK,
     DARK_GREY,
@@ -173,6 +173,14 @@ LESSONS = [
 ]
 
 
+def _glass(surface, rect, alpha, border):
+    """Translucent dark panel so the 3D scene shows through."""
+    panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+    pygame.draw.rect(panel, (10, 12, 22, alpha), panel.get_rect(), border_radius=10)
+    surface.blit(panel, rect.topleft)
+    pygame.draw.rect(surface, border, rect, 1, border_radius=10)
+
+
 def _format_key(k) -> str:
     if not isinstance(k, int):  # a binding may hold several keys; show the first
         k = list(k)[0] if k else 0
@@ -184,6 +192,7 @@ def run_tutorial(
     surface: pygame.Surface,
     clock: pygame.time.Clock,
     warrior_name: str = "Golden",
+    settings: dict | None = None,
 ) -> None:
     """Run interactive Tutorial Room."""
     audio.play_music("music_fight")
@@ -202,9 +211,25 @@ def run_tutorial(
 
     state = make_initial_state(warrior_name, dummy_char)
     state.fighter1.meter = 100.0  # Full meter for practice
+    state.fighter1.signature_cooldown = 0
     camera = CameraState(SCREEN_WIDTH, SCREEN_HEIGHT)
 
+    # Same real-3D renderer as the fights (falls back to the 2D sprites if
+    # OpenGL is unavailable or the player picked 2D graphics).
+    from frontend import fight_screen as _fs
+    r3d = None
+    if _fs._resolve_renderer_mode(None, settings) == "3d":
+        r3d = _fs._get_renderer3d()
+        if r3d is not None:
+            try:
+                r3d.setup(warrior_name, dummy_char, arena_name)
+                r3d.reset_round()
+            except Exception as exc:
+                _fs._disable_3d(exc)
+                r3d = None
+
     current_lesson_idx = 0
+    show_controls = True
     free_practice_mode = False
     lesson_success_timer = 0
     stats_damage_last_hit = 0.0
@@ -228,6 +253,8 @@ def run_tutorial(
                     # Cycle dummy mode
                     new_mode = dummy_agent.cycle_mode()
                     audio.play_sfx("menu_select")
+                elif event.key == pygame.K_F2:
+                    show_controls = not show_controls
                 elif event.key == pygame.K_F1:
                     # Toggle Free Practice mode
                     free_practice_mode = not free_practice_mode
@@ -252,6 +279,7 @@ def run_tutorial(
         action2, _ = dummy_agent.choose_action(state)
 
         # Step engine
+        prev_state = state
         state = step(state, action1, action2)
 
         # Infinite Practice: Refill health automatically if low, and keep meter up
@@ -296,35 +324,44 @@ def run_tutorial(
                 if current_lesson_idx >= len(LESSONS):
                     free_practice_mode = True
 
-        # Render Fight Scene
-        viewport = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        camera.update(ARENA_OFFSET_X + state.fighter1.x, ARENA_OFFSET_X + state.fighter2.x, floor_y)
+        # Render Fight Scene (3D)
+        if r3d is not None:
+            try:
+                r3d.push_step(prev_state, state)
+                surface.blit(r3d.render(state, 0.0, 1.0 / 60.0), (0, 0))
+            except Exception as exc:  # GL failure: continue with the 2D sprites
+                _fs._disable_3d(exc)
+                r3d = None
+        # 2D fallback
+        viewport = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)) if r3d is None else None
+        if r3d is None:
+            camera.update(ARENA_OFFSET_X + state.fighter1.x, ARENA_OFFSET_X + state.fighter2.x, floor_y)
 
-        viewport.blit(arena_bg, (0, 0))
+            viewport.blit(arena_bg, (0, 0))
 
-        # Render projectiles
-        for p in state.projectiles:
-            px = ARENA_OFFSET_X + int(p.x)
-            py = floor_y - int(p.y) - 10
-            col = (255, 200, 50) if p.owner == 1 else (255, 80, 80)
-            pygame.draw.circle(viewport, col, (px, py), 12)
-            pygame.draw.circle(viewport, (255, 255, 255), (px, py), 7)
+            # Render projectiles
+            for p in state.projectiles:
+                px = ARENA_OFFSET_X + int(p.x)
+                py = floor_y - int(p.y) - 10
+                col = (255, 200, 50) if p.owner == 1 else (255, 80, 80)
+                pygame.draw.circle(viewport, col, (px, py), 12)
+                pygame.draw.circle(viewport, (255, 255, 255), (px, py), 7)
 
-        # Render fighters
-        facing1 = (state.fighter1.x < state.fighter2.x)
-        facing2 = (state.fighter2.x < state.fighter1.x)
-        draw_fighter(
-            viewport, state.fighter1, facing1,
-            arena_offset_x=ARENA_OFFSET_X, ground_y=floor_y,
-            player_num=1, is_mirror=False, is_human=True
-        )
-        draw_fighter(
-            viewport, state.fighter2, facing2,
-            arena_offset_x=ARENA_OFFSET_X, ground_y=floor_y,
-            player_num=2, is_mirror=(dummy_char == warrior_name), is_human=False
-        )
+            # Render fighters
+            facing1 = (state.fighter1.x < state.fighter2.x)
+            facing2 = (state.fighter2.x < state.fighter1.x)
+            draw_fighter(
+                viewport, state.fighter1, facing1,
+                arena_offset_x=ARENA_OFFSET_X, ground_y=floor_y,
+                player_num=1, is_mirror=False, is_human=True
+            )
+            draw_fighter(
+                viewport, state.fighter2, facing2,
+                arena_offset_x=ARENA_OFFSET_X, ground_y=floor_y,
+                player_num=2, is_mirror=(dummy_char == warrior_name), is_human=False
+            )
 
-        camera.present(viewport, surface, (0, 0))
+            camera.present(viewport, surface, (0, 0))
 
         # Standard HUD
         draw_hud(
@@ -335,76 +372,69 @@ def run_tutorial(
         )
 
         # --------------------------------------------------------------
-        # Overlay Panel 1: Guided Lesson / Free Practice Card
+        # Overlays: kept off the fighters so the 3D scene stays visible.
+        #   lesson card  -> bottom centre (over the floor)
+        #   telemetry    -> one slim strip under the HUD
+        #   controls     -> narrow translucent list on the right (F2 hides)
         # --------------------------------------------------------------
-        card_w, card_h = 440, 110
-        card_rect = pygame.Rect(20, 115, card_w, card_h)
-        draw_obsidian_card(surface, card_rect, is_selected=(lesson_success_timer > 0), border_radius=8)
-
+        card_rect = pygame.Rect(SCREEN_WIDTH // 2 - 310, SCREEN_HEIGHT - 128, 620, 88)
+        passed = lesson_success_timer > 0
+        _glass(surface, card_rect, 200, (100, 255, 120) if passed else GOLD_TEXT)
         if free_practice_mode:
-            t_lbl = font_med.render("FREE PRACTICE MODE", True, (255, 215, 80))
-            sub_lbl = font_small.render("Practice all moves and combos freely against the dummy.", True, WHITE)
-            mode_lbl = font_small.render("[TAB] Cycle Dummy Stance   |   [F1] Lessons", True, (160, 200, 255))
-            surface.blit(t_lbl, (card_rect.x + 15, card_rect.y + 12))
-            surface.blit(sub_lbl, (card_rect.x + 15, card_rect.y + 44))
-            surface.blit(mode_lbl, (card_rect.x + 15, card_rect.y + 75))
+            title = "FREE PRACTICE MODE"
+            inst = "Practice every move and combo freely against the dummy."
+            status = "[TAB] Dummy stance   ·   [F1] Back to lessons   ·   [F2] Controls"
+            t_col = GOLD_BRIGHT
         else:
             cur_l = LESSONS[min(current_lesson_idx, len(LESSONS) - 1)]
-            l_num_text = f"LESSON {current_lesson_idx + 1}/{len(LESSONS)}: {cur_l['title']}"
-            t_lbl = font_med.render(l_num_text, True, (255, 215, 80) if lesson_success_timer == 0 else (100, 255, 120))
-            inst_lbl = font_small.render(cur_l["instruction"], True, WHITE)
-            status_text = "PASSED! NICE WORK!" if lesson_success_timer > 0 else "[TAB] Dummy Mode   |   [F1] Free Practice"
-            st_lbl = font_small.render(status_text, True, (120, 255, 140) if lesson_success_timer > 0 else LIGHT_GREY)
+            title = f"LESSON {current_lesson_idx + 1}/{len(LESSONS)}  ·  {cur_l['title']}"
+            inst = cur_l["instruction"]
+            status = "PASSED!  NICE WORK!" if passed else "[TAB] Dummy stance   ·   [F1] Free practice   ·   [F2] Controls"
+            t_col = (100, 255, 120) if passed else GOLD_BRIGHT
+        draw_text(surface, title, 18, t_col, role="ui", center=(card_rect.centerx, card_rect.y + 20),
+                  max_width=card_rect.width - 30)
+        draw_text(surface, inst, 15, TEXT_WHITE, role="body", center=(card_rect.centerx, card_rect.y + 46),
+                  max_width=card_rect.width - 30)
+        draw_text(surface, status, 12, (120, 255, 140) if passed else TEXT_MUTED, role="ui",
+                  center=(card_rect.centerx, card_rect.y + 70), max_width=card_rect.width - 30)
 
-            surface.blit(t_lbl, (card_rect.x + 15, card_rect.y + 12))
-            surface.blit(inst_lbl, (card_rect.x + 15, card_rect.y + 44))
-            surface.blit(st_lbl, (card_rect.x + 15, card_rect.y + 75))
+        # Telemetry strip
+        strip = pygame.Rect(20, 96, 470, 24)
+        _glass(surface, strip, 170, (70, 80, 110))
+        x = strip.x + 12
+        for txt, col in ((f"Input {action1.name}", (160, 220, 255)),
+                         (f"Combo {state.fighter1.combo_hits}", (255, 215, 80)),
+                         (f"Last hit {stats_damage_last_hit:.1f} HP", (255, 140, 140)),
+                         (f"Dummy {dummy_agent.current_mode}", (120, 255, 140))):
+            r = draw_text(surface, txt, 12, col, role="ui", midleft=(x, strip.centery))
+            x = r.right + 16
 
-        # --------------------------------------------------------------
-        # Overlay Panel 2: Live Combat Telemetry Card
-        # --------------------------------------------------------------
-        telem_rect = pygame.Rect(20, 235, 260, 100)
-        draw_obsidian_card(surface, telem_rect, is_selected=False, border_radius=8)
-
-        act_text = f"Input: {action1.name}"
-        combo_text = f"Combo: {state.fighter1.combo_hits} Hits"
-        dmg_text = f"Damage (Hit): {stats_damage_last_hit:.1f} HP"
-        dummy_text = f"Dummy: {dummy_agent.current_mode}"
-
-        surface.blit(font_small.render(act_text, True, (160, 220, 255)), (telem_rect.x + 12, telem_rect.y + 10))
-        surface.blit(font_small.render(combo_text, True, (255, 215, 80)), (telem_rect.x + 12, telem_rect.y + 32))
-        surface.blit(font_small.render(dmg_text, True, (255, 140, 140)), (telem_rect.x + 12, telem_rect.y + 54))
-        surface.blit(font_small.render(dummy_text, True, (120, 255, 140)), (telem_rect.x + 12, telem_rect.y + 76))
-
-        # --------------------------------------------------------------
-        # Overlay Panel 3: Key Controls Reference Panel (Top Right)
-        # --------------------------------------------------------------
-        b = current_bindings()
-        ctrl_rect = pygame.Rect(SCREEN_WIDTH - 280, 115, 260, 266)
-        draw_obsidian_card(surface, ctrl_rect, is_selected=False, border_radius=8)
-
-        surface.blit(font_small.render("COMMAND CONTROLS", True, (255, 215, 80)), (ctrl_rect.x + 12, ctrl_rect.y + 8))
-
-        controls_list = [
-            f"Walk / Dash: {_format_key(b['left'])} / {_format_key(b['right'])}",
-            f"Jump / Crouch: {_format_key(b['jump'])} / {_format_key(b['crouch'])}",
-            f"3D Step: {_format_key(b.get('step_in', 0))} / {_format_key(b.get('step_out', 0))}",
-            f"Punches: {_format_key(b['light_punch'])} (L) / {_format_key(b['heavy_punch'])} (H)",
-            f"Kicks: {_format_key(b['light_kick'])} (L) / {_format_key(b['heavy_kick'])} (H)",
-            f"Guard / Block: {_format_key(b['block'])}",
-            f"Special / Super: {_format_key(b['special'])} / {_format_key(b['super'])}",
-            f"Signature: {_format_key(b.get('signature', 0))}",
-            f"Throw: {_format_key(b['light_punch'])}+{_format_key(b['light_kick'])}",
-            f"Burst: {_format_key(b['block'])}+{_format_key(b['special'])}",
-        ]
-
-        y_c = ctrl_rect.y + 32
-        for line in controls_list:
-            surface.blit(font_small.render(line, True, WHITE), (ctrl_rect.x + 12, y_c))
-            y_c += 22
+        # Controls list (toggle with F2)
+        if show_controls:
+            b = current_bindings()
+            rows = [
+                ("Walk / Dash", f"{_format_key(b['left'])} / {_format_key(b['right'])}"),
+                ("3D Step", f"{_format_key(b.get('step_in', 0))} / {_format_key(b.get('step_out', 0))}"),
+                ("Jump / Crouch", f"{_format_key(b['jump'])} / {_format_key(b['crouch'])}"),
+                ("Punch L / H", f"{_format_key(b['light_punch'])} / {_format_key(b['heavy_punch'])}"),
+                ("Kick L / H", f"{_format_key(b['light_kick'])} / {_format_key(b['heavy_kick'])}"),
+                ("Block", _format_key(b['block'])),
+                ("Special / Super", f"{_format_key(b['special'])} / {_format_key(b['super'])}"),
+                ("Signature", _format_key(b.get('signature', 0))),
+                ("Throw", f"{_format_key(b['light_punch'])}+{_format_key(b['light_kick'])}"),
+                ("Burst", f"{_format_key(b['block'])}+{_format_key(b['special'])}"),
+            ]
+            ctrl_rect = pygame.Rect(SCREEN_WIDTH - 214, 96, 194, 30 + len(rows) * 18)
+            _glass(surface, ctrl_rect, 140, (70, 80, 110))
+            draw_text(surface, "CONTROLS", 12, GOLD_TEXT, role="ui", midleft=(ctrl_rect.x + 10, ctrl_rect.y + 14))
+            y_c = ctrl_rect.y + 32
+            for label, keys in rows:
+                draw_text(surface, label, 12, TEXT_MUTED, role="body", midleft=(ctrl_rect.x + 10, y_c))
+                draw_text(surface, keys, 12, TEXT_WHITE, role="ui", midright=(ctrl_rect.right - 10, y_c))
+                y_c += 18
 
         # Exit instruction at bottom
-        esc_lbl = font_small.render("Press ESC to exit Tutorial Room", True, (180, 180, 200))
-        surface.blit(esc_lbl, (SCREEN_WIDTH // 2 - esc_lbl.get_width() // 2, SCREEN_HEIGHT - 25))
+        draw_text(surface, "Press ESC to exit Tutorial Room", 12, (180, 180, 200), role="ui",
+                  center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 20))
 
         pygame.display.flip()

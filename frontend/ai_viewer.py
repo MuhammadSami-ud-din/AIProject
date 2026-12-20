@@ -164,6 +164,7 @@ def run_ai_viewer(surface: pygame.Surface, clock: pygame.time.Clock,
 
     arena_display_name = arena_name.replace("arena_", "").replace("_", " ").title()
     arena_bg_full = assets.get_arena(arena_name, size=(SCREEN_WIDTH, SCREEN_HEIGHT))
+    _setup_viewer_3d(char1, char2, arena_name)
 
     font_large = pygame.font.Font(None, 52)
     font_banner = pygame.font.Font(None, 72)
@@ -682,6 +683,61 @@ def _build_info(
 # ------------------------------------------------------------------
 # Drawing
 # ------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Real-3D view (same renderer as the fights; falls back to the 2D sprites)
+# ---------------------------------------------------------------------------
+_AV_R3D = None
+_AV_LAST = None
+
+
+def _setup_viewer_3d(char1: str, char2: str, arena_name: str) -> None:
+    global _AV_R3D, _AV_LAST
+    _AV_R3D, _AV_LAST = None, None
+    try:
+        from frontend import fight_screen as fs
+        settings = None
+        try:
+            from frontend.main import load_settings
+            settings = load_settings()
+        except Exception:
+            pass
+        if fs._resolve_renderer_mode(None, settings) != "3d":
+            return
+        r3d = fs._get_renderer3d()
+        if r3d is not None:
+            r3d.setup(char1, char2, arena_name)
+            r3d.reset_round()
+            _AV_R3D = r3d
+    except Exception as exc:
+        print(f"[Arena-AI] 3D renderer unavailable in AI viewer, using 2D: {type(exc).__name__}: {exc}")
+        _AV_R3D = None
+
+
+def _render_viewer_3d(viewport: pygame.Surface, state: Any, viewport_h: int) -> bool:
+    """Draw the 3D scene into the viewer's fight viewport. False = use the 2D sprites."""
+    global _AV_R3D, _AV_LAST
+    r3d = _AV_R3D
+    if r3d is None:
+        return False
+    try:
+        if _AV_LAST is not state:
+            last = _AV_LAST
+            if last is not None and (state.round_number != last.round_number or state.frame < last.frame):
+                r3d.reset_round()
+                last = None
+            r3d.push_step(last, state)
+            _AV_LAST = state
+        img = r3d.render(state, 0.0, 1.0 / 60.0)
+        top = max(0, (img.get_height() - viewport_h) // 2)
+        viewport.blit(img, (0, 0), area=pygame.Rect(0, top, SCREEN_WIDTH, viewport_h))
+        return True
+    except Exception as exc:
+        from frontend import fight_screen as fs
+        fs._disable_3d(exc)
+        _AV_R3D = None
+        return False
+
+
 def _draw_full_frame(surface: pygame.Surface, state: Any, arena_bg: pygame.Surface,
                      arena_display_name: str, info1: Dict[str, Any], info2: Dict[str, Any],
                      font_large: pygame.font.Font, font_medium: pygame.font.Font,
@@ -712,55 +768,69 @@ def _draw_full_frame(surface: pygame.Surface, state: Any, arena_bg: pygame.Surfa
         shake_x = 0
         shake_y = 0
 
-    # 1. Scale/blit arena background to fit fight viewport cleanly
-    scaled_bg = assets.get_arena(arena_name, size=(SCREEN_WIDTH, viewport_h))
-    viewport.blit(scaled_bg, (shake_x, shake_y))
-
-    # 2. Back-layer atmospheric particles (behind fighters)
-    draw_arena_ambience(viewport, arena_name, state.frame, viewport_h, layer="back")
-
-    # 3. Ground Dust Particles (behind fighters)
-    if dust_particles:
-        for dp in dust_particles:
-            ratio = max(0.0, min(1.0, dp["lifetime"] / max(1, dp["max_lifetime"])))
-            alpha = int(145 * ratio)
-            r = max(1, int(dp["radius"]))
-            if alpha > 0:
-                dp_surf = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
-                pygame.draw.circle(dp_surf, (*dp["colour"], alpha), (r + 2, r + 2), r)
-                viewport.blit(dp_surf, (int(dp["x"]) + shake_x - r - 2, int(dp["y"]) + shake_y - r - 2))
-
-    # 4. Jointed Fighters
     stage_x = ARENA_OFFSET_X + shake_x
     stage_y = floor_y + shake_y
-    f1 = state.fighter1
-    f2 = state.fighter2
-    facing1 = (f1.x < f2.x)
-    facing2 = (f2.x < f1.x)
-    draw_fighter(viewport, f1, facing1, arena_offset_x=stage_x,
-                 ground_y=stage_y, player_num=1, is_mirror=False, is_human=False)
-    draw_fighter(viewport, f2, facing2, arena_offset_x=stage_x,
-                 ground_y=stage_y, player_num=2, is_mirror=is_mirror, is_human=False)
+    used_3d = _render_viewer_3d(viewport, state, viewport_h)
+    if not used_3d:
+        # 1. Scale/blit arena background to fit fight viewport cleanly
+        scaled_bg = assets.get_arena(arena_name, size=(SCREEN_WIDTH, viewport_h))
+        viewport.blit(scaled_bg, (shake_x, shake_y))
 
-    # 5. Projectiles
-    for p in getattr(state, "projectiles", []):
-        px = stage_x + int(p.x)
-        py = stage_y - 45
-        p_col = (0, 220, 255) if p.owner == 1 else (255, 120, 40)
-        pygame.draw.circle(viewport, p_col, (px, py), 8)
-        pygame.draw.circle(viewport, WHITE, (px, py), 4)
-        trail_dir = -1 if p.vx > 0 else 1
-        pygame.draw.line(viewport, p_col, (px, py), (px + trail_dir * 18, py), 3)
+        # 2. Back-layer atmospheric particles (behind fighters)
+        draw_arena_ambience(viewport, arena_name, state.frame, viewport_h, layer="back")
 
-    # 6. Front-layer atmospheric particles (in front of fighters)
-    draw_arena_ambience(viewport, arena_name, state.frame, viewport_h, layer="front")
+        # 3. Ground Dust Particles (behind fighters)
+        if dust_particles:
+            for dp in dust_particles:
+                ratio = max(0.0, min(1.0, dp["lifetime"] / max(1, dp["max_lifetime"])))
+                alpha = int(145 * ratio)
+                r = max(1, int(dp["radius"]))
+                if alpha > 0:
+                    dp_surf = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+                    pygame.draw.circle(dp_surf, (*dp["colour"], alpha), (r + 2, r + 2), r)
+                    viewport.blit(dp_surf, (int(dp["x"]) + shake_x - r - 2, int(dp["y"]) + shake_y - r - 2))
 
-    # 7. Colour grade + gentle edge vignette
-    draw_color_grade_and_vignette(viewport, arena_name)
+        # 4. Jointed Fighters
+        stage_x = ARENA_OFFSET_X + shake_x
+        stage_y = floor_y + shake_y
+        f1 = state.fighter1
+        f2 = state.fighter2
+        facing1 = (f1.x < f2.x)
+        facing2 = (f2.x < f1.x)
+        draw_fighter(viewport, f1, facing1, arena_offset_x=stage_x,
+                     ground_y=stage_y, player_num=1, is_mirror=False, is_human=False)
+        draw_fighter(viewport, f2, facing2, arena_offset_x=stage_x,
+                     ground_y=stage_y, player_num=2, is_mirror=is_mirror, is_human=False)
+
+        # 5. Projectiles
+        for p in getattr(state, "projectiles", []):
+            px = stage_x + int(p.x)
+            py = stage_y - 45
+            p_col = (0, 220, 255) if p.owner == 1 else (255, 120, 40)
+            pygame.draw.circle(viewport, p_col, (px, py), 8)
+            pygame.draw.circle(viewport, WHITE, (px, py), 4)
+            trail_dir = -1 if p.vx > 0 else 1
+            pygame.draw.line(viewport, p_col, (px, py), (px + trail_dir * 18, py), 3)
+
+        # 6. Front-layer atmospheric particles (in front of fighters)
+        draw_arena_ambience(viewport, arena_name, state.frame, viewport_h, layer="front")
+
+        # 7. Colour grade + gentle edge vignette
+        draw_color_grade_and_vignette(viewport, arena_name)
 
     # 8. Floating Combat Text Popups ("COUNTER!", "PUNISH!", "BLOCKED")
     if popups:
-        draw_combat_popups(viewport, popups, font_medium, shake_x=shake_x, shake_y=shake_y)
+        if used_3d and _AV_R3D is not None:
+            # popups were placed in 2D-stage coordinates: re-anchor them above the 3D fighters
+            top = max(0, (SCREEN_HEIGHT - viewport_h) // 2)
+            moved = []
+            for pp in popups:
+                sx, sy = _AV_R3D.world_to_screen(pp["x"] - ARENA_OFFSET_X, 2.1)
+                rise = (pp.get("max_lifetime", 20) - pp.get("lifetime", 20)) * 1.2
+                moved.append(dict(pp, x=sx, y=sy - top - rise))
+            draw_combat_popups(viewport, moved, font_medium, shake_x=0, shake_y=0)
+        else:
+            draw_combat_popups(viewport, popups, font_medium, shake_x=shake_x, shake_y=shake_y)
 
     # 9. Blue Arena Box ONLY in Debug View (F2)
     if show_debug_box:
@@ -775,13 +845,13 @@ def _draw_full_frame(surface: pygame.Surface, state: Any, arena_bg: pygame.Surfa
         draw_alignment_lines(viewport, floor_y, ARENA_OFFSET_X, ARENA_WIDTH, arena_name, font_small)
 
     # 11. Present Camera-Transformed Fight Viewport onto Screen
-    if camera is not None:
+    if camera is not None and not used_3d:
         camera.present(viewport, surface, (0, 0))
     else:
         surface.blit(viewport, (0, 0))
 
     # 12. Super Move Cinematic Darken
-    if getattr(state, "super_freeze_frames", 0) > 0:
+    if getattr(state, "super_freeze_frames", 0) > 0 and not used_3d:
         dark = pygame.Surface((SCREEN_WIDTH, viewport_h), pygame.SRCALPHA)
         dark.fill((0, 0, 0, 150))
         surface.blit(dark, (0, 0))
@@ -797,7 +867,7 @@ def _draw_full_frame(surface: pygame.Surface, state: Any, arena_bg: pygame.Surfa
         trail1=trail1, trail2=trail2, combo1=combo1, combo2=combo2,
         diff1=getattr(agent1, "difficulty", None),
         diff2=getattr(agent2, "difficulty", None),
-        sparks=sparks
+        sparks=None if used_3d else sparks
     )
 
     # 14. Pause Banner

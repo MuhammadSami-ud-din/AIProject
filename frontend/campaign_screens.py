@@ -54,6 +54,7 @@ from frontend.theme import (
 # AAA Dark Fantasy Palette Constants & Visual Primitives
 # ----------------------------------------------------------------------
 from frontend.fantasy_ui import (
+    draw_text,
     BG_DARK,
     PANEL_DARK,
     PANEL_BORDER,
@@ -872,7 +873,7 @@ def trophy_room_screen(surface: pygame.Surface, clock: pygame.time.Clock, player
     font_prog = _get_font(20, bold=True)
 
     scroll_y = 0
-    max_scroll = 180
+    max_scroll = 120
     frame_counter = 0
 
     while True:
@@ -896,52 +897,79 @@ def trophy_room_screen(surface: pygame.Surface, clock: pygame.time.Clock, player
             elif event.type == pygame.MOUSEWHEEL:
                 scroll_y = max(0, min(max_scroll, scroll_y - event.y * 30))
 
-        _draw_dark_fantasy_backdrop(
-            surface, frame_counter, "TROPHY ROOM", player_id,
-            sub_title=f"Achievements Unlocked: {unlocked_count} / {total_trophies} ({int(unlocked_count / total_trophies * 100)}%)"
-        )
+        from frontend import rewards_ui
+        _draw_dark_fantasy_backdrop(surface, frame_counter, "TROPHY ROOM", player_id)
 
-        # Molten Gold Global Progress Bar
-        bar_w = 460
-        bar_rect = pygame.Rect(SCREEN_WIDTH // 2 - bar_w // 2, 108, bar_w, 12)
-        _draw_segmented_bar(surface, bar_rect, unlocked_count, total_trophies, GOLD_TEXT, segments=18)
+        # Achievement bar: gold cup, molten fill, count, and gold/silver/bronze tallies
+        counts = {"gold": 0, "silver": 0, "bronze": 0}
+        for t in ALL_TROPHIES:
+            if t["id"] in unlocked_ids:
+                counts[rewards_ui.ACHIEVEMENT_TIER.get(t["id"], "bronze")] += 1
+        bar_rect = pygame.Rect(SCREEN_WIDTH // 2 - 220, 84, 440, 14)
+        rewards_ui.draw_achievement_bar(surface, bar_rect, unlocked_count, total_trophies, counts,
+                                        frame_counter / 60.0)
 
-        # 3 columns x 6 rows of Trophy Cards
-        start_y = 134 - scroll_y
+        # 3 columns of trophy cards (scrollable)
+        top_clip, bottom_clip = 132, SCREEN_HEIGHT - 44
+        start_y = 136 - scroll_y
+        prev_clip = surface.get_clip()
+        surface.set_clip(pygame.Rect(0, top_clip, SCREEN_WIDTH, bottom_clip - top_clip))
         for i, trophy in enumerate(ALL_TROPHIES):
             col = i % 3
             row = i // 3
             t_gap, t_side = 16, 40
             t_w = (SCREEN_WIDTH - 2 * t_side - 2 * t_gap) // 3
             x = t_side + col * (t_w + t_gap)
-            y = start_y + row * 92
-            if y < 126 or y + 80 > SCREEN_HEIGHT - 44:
+            y = start_y + row * 90
+            if y + 80 < top_clip or y > bottom_clip:
                 continue
 
             card_rect = pygame.Rect(x, y, t_w, 80)
-            is_unlocked = (trophy["id"] in unlocked_ids)
+            is_unlocked = trophy["id"] in unlocked_ids
+            tier = rewards_ui.achievement_tier(trophy["id"])
+            key = rewards_ui.ACHIEVEMENT_TIER.get(trophy["id"], "bronze")
 
-            bg_col = PANEL_DARK if is_unlocked else (18, 19, 30)
-            border_col = PANEL_BORDER if is_unlocked else (45, 48, 65)
-
+            bg_col = PANEL_DARK if is_unlocked else (16, 17, 27)
+            border_col = tier.mid if is_unlocked else (45, 48, 65)
             draw_obsidian_card(surface, card_rect, border_radius=10, bg_color=bg_col, border_color=border_col)
+            if is_unlocked:  # soft metal-coloured glow strip on the left edge
+                pygame.draw.rect(surface, tier.mid, (card_rect.x + 2, card_rect.y + 10, 3, card_rect.height - 20),
+                                 border_radius=2)
 
-            # Emblem Badge
-            icon_type = "swords" if is_unlocked else "lock"
-            _draw_emblem_icon(surface, card_rect.x + 36, card_rect.centery, icon_type, is_active=is_unlocked, radius=22)
+            # Trophy cup in its tier's metal (dark silhouette + padlock while locked)
+            icon = rewards_ui.get_trophy_icon(key, 58, locked=not is_unlocked)
+            icon_c = (card_rect.x + 40, card_rect.centery)
+            surface.blit(icon, icon.get_rect(center=icon_c))
+            if not is_unlocked:
+                _draw_emblem_icon(surface, icon_c[0] + 14, icon_c[1] + 16, "lock", is_active=False, radius=10)
 
-            # Trophy Title & Description
-            t_col = GOLD_BRIGHT if is_unlocked else (110, 115, 130)
-            d_col = TEXT_MUTED if is_unlocked else (80, 85, 100)
-
-            t_name = font_name.render(trophy["name"], True, t_col)
-            t_desc = font_desc.render(trophy["desc"], True, d_col)
-            surface.blit(t_name, (card_rect.x + 72, card_rect.y + 18))
-            surface.blit(t_desc, (card_rect.x + 72, card_rect.y + 46))
-
-            # Unlocked tick (locked state is already shown by the padlock emblem)
-            if is_unlocked:
-                _draw_tier_badge(surface, card_rect.right - 74, card_rect.y + 8, "UNLOCKED")
+            t_col = GOLD_BRIGHT if is_unlocked else (120, 124, 140)
+            d_col = TEXT_MUTED if is_unlocked else (84, 88, 104)
+            text_x = card_rect.x + 78
+            text_w = card_rect.right - text_x - 10
+            draw_text(surface, trophy["name"], 16, t_col, role="ui", midleft=(text_x, card_rect.y + 24),
+                      max_width=text_w - 62)
+            from frontend.fantasy_ui import render_text as _rt
+            words, lines, cur = trophy["desc"].split(), [], ""
+            for w in words:
+                trial = (cur + " " + w).strip()
+                if _rt(trial, 12, d_col, "body").get_width() <= text_w or not cur:
+                    cur = trial
+                else:
+                    lines.append(cur)
+                    cur = w
+            lines.append(cur)
+            for li, line in enumerate(lines[:2]):
+                draw_text(surface, line, 12, d_col, role="body", topleft=(text_x, card_rect.y + 40 + li * 15),
+                          max_width=text_w)
+            # tier chip (bright when earned)
+            chip = pygame.Rect(0, 0, 56, 18)
+            chip.topright = (card_rect.right - 10, card_rect.y + 14)
+            pygame.draw.rect(surface, tier.dark if is_unlocked else (30, 32, 44), chip, border_radius=9)
+            pygame.draw.rect(surface, tier.light if is_unlocked else (60, 64, 80), chip, 1, border_radius=9)
+            draw_text(surface, tier.label.split()[0], 11, tier.light if is_unlocked else (100, 104, 120),
+                      role="ui", center=chip.center)
+        surface.set_clip(prev_clip)
 
         draw_hint_bar(surface, [("↑ ↓", "Browse"), ("Wheel", "Scroll"), ("Esc", "Back")])
 
@@ -1217,9 +1245,11 @@ def missions_screen(surface: pygame.Surface, clock: pygame.time.Clock, player_id
                 pygame.draw.rect(surface, (20, 22, 34), rc_rect, border_radius=12)
                 pygame.draw.rect(surface, PANEL_BORDER, rc_rect, width=1, border_radius=12)
 
-                # Small coin
-                pygame.draw.circle(surface, (245, 197, 66), (rc_rect.x + 14, rc_rect.centery), 6)
-                surface.blit(r_surf, (rc_rect.x + 26, rc_rect.centery - r_surf.get_height() // 2))
+                # Small Battle Arena coin
+                from frontend.rewards_ui import get_coin
+                ci = get_coin(20)
+                surface.blit(ci, ci.get_rect(center=(rc_rect.x + 15, rc_rect.centery)))
+                surface.blit(r_surf, (rc_rect.x + 28, rc_rect.centery - r_surf.get_height() // 2))
 
         # 4. Bottom Controls Bar
         draw_hint_bar(surface, [("Esc", "Back"), ("Enter", "Claim"), ("Tab", "Switch tab")],
